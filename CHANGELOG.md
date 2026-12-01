@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1 — 2026-12-01
+
+- Discover the guild channel code from public guild notes of characters whose surname is exactly **Member**, in any guild, including offline members in the loaded roster.
+- Automatically join a valid discovered code on first setup. Existing channel choices and intentional leaves remain in place across roster updates and reloads.
+- Added **Use guild note** to the channel setup and switch screen. The note must contain only a valid invite code; ordinary spaces and hyphens are accepted.
+- Ignore invalid notes and accept multiple matching characters when their valid codes agree. Conflicting valid codes leave channel selection to the player.
+- Retry discovery when guild information loads or the roster changes. No continuous polling, note editing, officer-note access, or chat output of invite codes.
+
+Validation: all runtime Lua files compile under Lua 5.1; 16 regression/integration suites passed (3,779 checks). Live in-game rendering remains to be checked.
+
 ## 1.5.0 — 2026-12-01
 
 - Added the reported character's class and roles to the Guild Ledger, report details, and search. New reports have a class dropdown and independent Tank, Healer, and Damage checkboxes; older reports show Unknown.

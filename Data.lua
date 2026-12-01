@@ -372,6 +372,20 @@ function D.Channel()
     return activeCode(guild)
 end
 
+-- A first setup may discover its channel from the guild's public note.
+-- Retained channel maps also record a deliberate Leave, including after a
+-- reload, so discovery must not reconnect someone who has already chosen.
+function D.CanAutoJoin()
+    local writable, reason = D.StorageWritable()
+    if not writable then return false, reason end
+    local ok, guild, key, unavailable = pcall(guildData)
+    if not ok then return false, "Your guild information is unavailable." end
+    if not key then return false, unavailable end
+    if guild and guild.active ~= nil then return false, "A guild channel is already selected." end
+    if guild and next(guild.channels) ~= nil then return false, "Use the guild note button to rejoin a channel you previously left." end
+    return true
+end
+
 function D.Join(raw)
     local writable, lock = D.StorageWritable()
     if not writable then return nil, lock end

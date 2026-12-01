@@ -4,8 +4,9 @@ local base = ((arg or {})[1] or ".") .. "/"
 local checks = 0
 local function check(v, message) assert(v,message); checks=checks+1 end
 local function copy(v) if type(v)~="table" then return v end local t={} for k,x in pairs(v) do t[k]=copy(x) end return t end
-local function world(saved)
-    local w={clock=0,at=1795950000,guild="Test Guild",name="Alice Ember",frames={},timers={},roster={"Alice Ember","Bob Hey"},units={},inside=false}
+local function world(saved,options)
+    local w={clock=0,at=1795950000,guild="Test Guild",name="Alice Ember",frames={},timers={},roster={"Alice Ember","Bob Hey"},publicNotes={},officerNotes={},online={},units={},inside=false}
+    for key,value in pairs(options or {}) do w[key]=copy(value) end
     local env=setmetatable({}, {__index=_G})
     local methods={}
     local function frame(kind,name,parent)
@@ -64,6 +65,7 @@ local function world(saved)
     function methods:Enable() self.enabled=true;if self.scripts.OnEnable then self.scripts.OnEnable(self) end end
     function methods:Disable() self.enabled=false;if self.scripts.OnDisable then self.scripts.OnDisable(self) end end
     function methods:IsEnabled() return self.enabled end
+    function methods:SetEnabled(value) if value then self:Enable() else self:Disable() end end
     function methods:SetChecked(value) self.checked=not not value end
     function methods:GetChecked() return self.checked end
     function methods:Click(button)
@@ -113,7 +115,8 @@ local function world(saved)
     env.IsInGuild=function() return w.guild~=nil end
     env.GetGuildInfo=function() return w.guild,"Member",1,"Evergreen" end
     env.GetNumGuildMembers=function() return #w.roster end
-    env.GetGuildRosterInfo=function(i) return w.roster[i],"Member",1,60,"Priest","","","",i==1,0,"PRIEST" end
+    env.GetGuildRosterInfo=function(i) return w.roster[i],"Member",1,60,"Priest","",w.publicNotes[i] or "",w.officerNotes[i] or "",w.online[i]==true or i==1,0,"PRIEST" end
+    env.C_GuildInfo={GuildRoster=function() w.rosterRequests=(w.rosterRequests or 0)+1 end}
     env.IsInGroup=function() return w.inside end
     env.IsInRaid=function() return false end
     env.IsInInstance=function() return w.inside,w.inside and "party" or "none" end
@@ -121,7 +124,7 @@ local function world(saved)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.5.0" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.5.1" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -169,7 +172,7 @@ local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.5.0" and w.ns.Version=="1.5.0" and w.ns.Shared and w.ns.Professions and w.ns.Loot,"Full TOC modules and version must load")
+check(w.tocVersion=="1.5.1" and w.ns.Version=="1.5.1" and w.ns.Shared and w.ns.Professions and w.ns.Loot,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -474,4 +477,92 @@ check(#metaRows()==1 and metaRows()[1].subject=="Known Character","Role search f
 metaSearch("Unknown")
 check(#metaRows()==2,"Unknown metadata remains searchable for legacy and explicit-unknown reports")
 metaSearch("")
+
+-- Guild note discovery uses an exact Member surname's public note, including an
+-- offline member. Automatic discovery must never undo a user's channel choice.
+local noteCode,officerCode,manualCode="AABBCCDDEEFF0011","1122334455667788","8899AABBCCDDEEFF"
+local noteRoster={roster={"Alice Ember","Ada Member"},publicNotes={[2]="AABB-CCDD-EEFF-0011"},officerNotes={[2]=officerCode},online={[2]=false}}
+local discovery=world(nil,noteRoster)
+check(discovery.ns.GuildChannelNote~=nil,"Guild note helper loads from the full TOC")
+check(discovery.ns.Data.Channel()==noteCode,"Initial setup automatically joins an offline Member surname's public note")
+check(discovery.ns.Data.Channel()~=officerCode,"Officer note cannot supply the channel code")
+discovery.publicNotes[2]=manualCode
+discovery:Event("GUILD_ROSTER_UPDATE");discovery:Event("PLAYER_ENTERING_WORLD");discovery:Tick(.2)
+check(discovery.ns.Data.Channel()==noteCode,"Later public note changes cannot silently replace an active channel")
+
+local officerOnly=world(nil,{roster={"Alice Ember","Ada Member"},officerNotes={[2]=officerCode}})
+check(not officerOnly.ns.Data.Channel(),"Officer-only note is ignored during first setup")
+local wrongName=world(nil,{roster={"Alice Ember","Ada Memberton"},publicNotes={[2]=noteCode}})
+check(not wrongName.ns.Data.Channel(),"A Memberton surname cannot supply the channel")
+wrongName.roster[2]="AdaMember";wrongName:Event("GUILD_ROSTER_UPDATE");wrongName:Tick(.2)
+check(not wrongName.ns.Data.Channel(),"A name without the separate Member surname cannot supply the channel")
+wrongName.roster[2]="Ada Member";wrongName:Event("GUILD_ROSTER_UPDATE");wrongName:Tick(.2)
+check(wrongName.ns.Data.Channel()==noteCode,"Any exact Member surname can join once it appears in the roster")
+local malformed=world(nil,{roster={"Alice Ember","Ada Member"},publicNotes={[2]="Channel: "..noteCode}})
+check(not malformed.ns.Data.Channel(),"A note containing extra text is not treated as a complete invite code")
+local agreeing=world(nil,{roster={"Alice Ember","Ada Member","Zed Member","Other Member"},publicNotes={[2]="AABB-CCDD-EEFF-0011",[3]="aabbccddeeff0011",[4]="ordinary public note"}})
+check(agreeing.ns.Data.Channel()==noteCode,"Agreeing normalized codes are accepted while invalid Member notes are ignored")
+local ambiguous=world(nil,{roster={"Alice Ember","Ada Member","Zed Member"},publicNotes={[2]=noteCode,[3]=officerCode}})
+check(not ambiguous.ns.Data.Channel(),"Distinct valid codes across Member notes prevent automatic joining")
+
+local delayed=world(nil,{roster={}})
+check(not delayed.ns.Data.Channel(),"An unloaded guild roster cannot join a channel")
+delayed.roster,delayed.publicNotes={"Alice Ember","Ada Member"},{[2]=noteCode}
+delayed:Event("GUILD_ROSTER_UPDATE");delayed:Tick(.2)
+check(delayed.ns.Data.Channel()==noteCode,"Delayed roster availability triggers first-setup discovery")
+
+local manual=world()
+check(manual.ns.Data.Join(manualCode),"Manual channel fixture joins before discovering a note")
+local manualSaved=copy(manual.env.IWillRememberYouDB)
+manual=world(manualSaved,noteRoster)
+check(manual.ns.Data.Channel()==manualCode,"A saved manually selected channel is not replaced at login")
+manual.ns.UI.ShowPage("guild")
+check(manual:Click("Switch channel") and manual:Click("Use guild note"),"Switch setup exposes the explicit guild-note action")
+check(manual.ns.Data.Channel()==manualCode and manual:Text("AABB-CCDD-EEFF-0011"),"Explicit note lookup fills the invite without switching immediately")
+check(manual:Click("Switch channel") and manual.ns.Data.Channel()==noteCode,"User can confirm switching to the discovered code")
+check(manual.ns.Data.Leave(),"Explicit leave succeeds after note discovery")
+manual.ns.Data.Init();manual:Event("PLAYER_ENTERING_WORLD");manual:Event("GUILD_ROSTER_UPDATE");manual:Tick(.2)
+check(not manual.ns.Data.Channel(),"Explicit leave survives Data.Init and later roster events")
+local leftSaved=copy(manual.env.IWillRememberYouDB)
+local left=world(leftSaved,noteRoster)
+check(not left.ns.Data.Channel(),"Explicit leave survives an addon reload with a valid public note")
+left.ns.UI.ShowPage("guild")
+check(left:Click("Use guild note") and not left.ns.Data.Channel(),"Setup lookup after leave fills an invite without automatically rejoining")
+check(left:Click("Join channel") and left.ns.Data.Channel()==noteCode,"User can explicitly rejoin the discovered channel after leaving")
+
+left.publicNotes[2]="invalid invite"
+left.ns.UI.ShowPage("guild")
+check(left:Click("Switch channel"),"Manual invalid-note test opens channel switching")
+local manualInvite
+for _,f in ipairs(left.frames) do if f.kind=="EditBox" and f:IsVisible() then manualInvite=f;break end end
+check(manualInvite~=nil,"Switching exposes the editable invite field")
+manualInvite:SetText("8899-AABB-CCDD-EEFF")
+local beforeInvalid=copy(left.env.IWillRememberYouDB)
+check(left:Click("Use guild note"),"Invalid note can be checked explicitly")
+local function sameTables(a,b)
+    if type(a)~="table" or type(b)~="table" then return a==b end
+    for key,value in pairs(a) do if not sameTables(value,b[key]) then return false end end
+    for key in pairs(b) do if a[key]==nil then return false end end
+    return true
+end
+check(left.ns.Data.Channel()==noteCode and sameTables(left.env.IWillRememberYouDB,beforeInvalid),"Invalid manual note leaves the existing channel and saved data unchanged")
+check(manualInvite:GetText()=="8899-AABB-CCDD-EEFF","Invalid note lookup preserves the user's typed invite")
+left.roster[3],left.publicNotes[2],left.publicNotes[3]="Zed Member",noteCode,officerCode
+check(left:Click("Use guild note"),"Ambiguous Member notes can be checked explicitly")
+check(left.ns.Data.Channel()==noteCode and manualInvite:GetText()=="8899-AABB-CCDD-EEFF" and sameTables(left.env.IWillRememberYouDB,beforeInvalid),"Ambiguous lookup preserves typed invite, active channel, and saved data")
+
+local changedGuild=world(nil,noteRoster)
+changedGuild.guild="Another Example Guild"
+changedGuild:Event("PLAYER_GUILD_UPDATE","player");changedGuild:Event("PLAYER_ENTERING_WORLD");changedGuild:Tick(.2)
+check(not changedGuild.ns.Data.Channel(),"Guild change cannot autojoin from the previous guild's cached roster")
+changedGuild.publicNotes[2]=manualCode
+changedGuild:Event("GUILD_ROSTER_UPDATE");changedGuild:Tick(.2)
+check(changedGuild.ns.Data.Channel()==manualCode,"Fresh roster event enables discovery for the new guild")
+
+local futureNoteSave={version=99,guilds={}}
+local readonlyNotes=world(futureNoteSave,noteRoster)
+check(not readonlyNotes.ns.Data.StorageWritable() and not readonlyNotes.ns.Data.Channel(),"Readonly future storage cannot autojoin from a note")
+readonlyNotes.ns.UI.ShowPage("guild")
+check(not readonlyNotes:Click("Use guild note"),"Guild-note button is disabled in readonly mode")
+check(sameTables(readonlyNotes.env.IWillRememberYouDB,futureNoteSave),"Readonly note discovery leaves future saved data untouched")
 print(checks.." complete addon smoke checks passed")

@@ -7,7 +7,7 @@ local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.5.0"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.5.1"
 
 function A.GenerateCode()
     local chunks = {}
@@ -55,10 +55,18 @@ local function checkGuild()
 end
 
 local function requestRoster()
-    local member = IsInGuild and IsInGuild()
-    if (issecretvalue and issecretvalue(member)) or not member then return end
+    if type(IsInGuild) ~= "function" then return end
+    local ok, member = pcall(IsInGuild)
+    if not ok or (issecretvalue and issecretvalue(member)) or not member then return end
     local request = (C_GuildInfo and C_GuildInfo.GuildRoster) or GuildRoster
-    if request then request() end
+    if type(request) == "function" then pcall(request) end
+end
+
+local function discoverGuildChannel(rosterUpdated)
+    local discovery = A.GuildChannelNote
+    if not discovery then return end
+    if rosterUpdated then discovery.RosterUpdated() end
+    discovery.TryJoin()
 end
 
 -- Restricted unit information is occasionally returned in encounters.
@@ -253,17 +261,21 @@ events:SetScript("OnEvent", function(_, event, arg)
         if IWryWorldMapButton then events:UnregisterEvent("ADDON_LOADED") end
         installTooltip()
         A.ChannelChanged()
+        discoverGuildChannel()
+        requestRoster()
     elseif event == "PLAYER_LEVEL_UP" then
         if A.Availability.PlayerLevelChanged then A.Availability.PlayerLevelChanged(arg) end
         queueRefresh()
     elseif event == "GUILD_ROSTER_UPDATE" or event:match("^CLUB_MEMBER") then
         D.RosterChanged()
         checkGuild()
+        discoverGuildChannel(event == "GUILD_ROSTER_UPDATE")
         queueRefresh()
     else
         if event == "PLAYER_GUILD_UPDATE" and arg and arg ~= "player" then return end
         D.RosterChanged()
         checkGuild()
+        discoverGuildChannel()
         requestRoster()
         queueRefresh()
     end

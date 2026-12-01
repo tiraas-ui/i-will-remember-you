@@ -16,6 +16,12 @@ Copy the extracted `IWillRememberYou` folder into `World of Warcraft\_forever_\I
 
 ## Connect your guild
 
+In any guild, a character whose surname is exactly **Member** can advertise the channel's 16-character invite code in their **public guild note**. The note should contain only the code; its usual spaces or hyphens are accepted. On first setup, the addon checks the loaded guild roster and automatically joins that code. The character can be offline. Invalid notes are ignored. Multiple qualifying characters are fine when their valid codes agree; conflicting valid codes require manual selection.
+
+Existing channel choices stay in place. Leaving a channel is remembered, so a later roster update or reload will not reconnect you automatically. To use the note after leaving or when switching channels, select **Use guild note** on the channel setup screen, then **Join channel** or **Switch channel**. Missing, unreadable, ambiguous, or invalid notes leave manual setup available. The addon reads the public note and does not change it.
+
+You can also set up a channel manually:
+
 1. Have one guild member open **Guild channel** and select **Create channel**.
 2. Copy the selected invite code and share it in your guild's Discord.
 3. Each guildmate installs the addon, opens **Guild channel**, pastes the same code, and selects **Join channel**.
@@ -130,7 +136,7 @@ Starting with 1.2.1, opening an incompatible saved-data version puts the ledger 
 
 ## Development and packaging
 
-Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
+Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
 
 Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.
 

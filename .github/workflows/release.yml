@@ -39,6 +39,7 @@ jobs:
           lua5.1 -e 'for f in io.lines("IWillRememberYou.toc") do f=f:gsub("\r$", ""); if f:match("%.lua$") then assert(loadfile(f)) end end'
           lua5.1 tests/report_metadata.lua .
           lua5.1 tests/report_identity.lua
+          lua5.1 tests/guild_channel_note.lua .
           lua5.1 tests/recipe_cooldowns.lua .
           lua5.1 tests/addon_smoke.lua .
 
