@@ -121,7 +121,11 @@ function H.Capture()
     for i = 1, maxUnits do
         local unit = (raid and "raid" or "party") .. i
         local name = teammate(unit, ourMap, player)
-        if name then seen[name:lower()] = name end
+        if name then
+            local info = A.ReportIdentity and A.ReportIdentity.FromUnit(unit)
+            if info and not D.SameName(info.name, name) then info = nil end
+            seen[name:lower()] = { name = name, classToken = info and info.classToken, roles = info and info.roles }
+        end
     end
     if not next(seen) then return true end
     local rows = store(true)
@@ -130,12 +134,15 @@ function H.Capture()
     for _, row in ipairs(rows) do
         local key = row.name:lower()
         if seen[key] then
-            row.name, row.instance, row.at = seen[key], instance, now
+            local info = seen[key]
+            row.name, row.instance, row.at = info.name, instance, now
+            if info.classToken and info.classToken ~= "UNKNOWN" then row.classToken = info.classToken end
+            if info.roles and info.roles ~= "000" then row.roles = info.roles end
             seen[key] = nil
         end
     end
-    for _, name in pairs(seen) do
-        rows[#rows + 1] = { name = name, instance = instance, at = now }
+    for _, info in pairs(seen) do
+        rows[#rows + 1] = { name = info.name, instance = instance, at = now, classToken = info.classToken, roles = info.roles }
     end
     table.sort(rows, newestFirst)
     for i = #rows, LIMIT + 1, -1 do rows[i] = nil end

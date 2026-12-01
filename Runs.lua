@@ -191,7 +191,14 @@ local function captureMembers(r, at)
         m.lastSeen = at
         local level = UnitLevel and read(UnitLevel(unit))
         if type(level) == "number" and level > 0 and level < 1000 then m.level = math.floor(level) end
-        if UnitClass then local _, token = UnitClass(unit); token = read(token); if type(token) == "string" then m.classToken = token end end
+        local info = A.ReportIdentity and A.ReportIdentity.FromUnit(unit)
+        if info and D.SameName(info.name, name) then
+            if info.classToken ~= "UNKNOWN" then m.classToken = info.classToken end
+            if info.roles ~= "000" then m.roles = info.roles end
+        elseif not A.ReportIdentity and UnitClass then
+            local _, token = UnitClass(unit); token = read(token)
+            if type(token) == "string" then m.classToken = token end
+        end
         r.members[k] = m
     end
     if me then add("player", true) end

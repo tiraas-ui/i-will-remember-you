@@ -88,6 +88,21 @@ function UI.Button(p, text, x, y, w, h, onClick, style)
     b:SetScript("OnClick", onClick)
     return b
 end
+function UI.Checkbox(p, text, x, y, w, h, onClick)
+    local b = place(CreateFrame("CheckButton", nil, p), p, x, y, w, h)
+    local box = UI.Panel(b, 0, math.floor((h - 18) / 2), 18, 18, "well")
+    local checked = b:CreateTexture(nil, "OVERLAY")
+    checked:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    checked:SetPoint("CENTER", box, "CENTER", 0, 0)
+    checked:SetSize(24, 24)
+    b:SetCheckedTexture(checked)
+    local label = UI.Text(b, text, 12, "ink", 24, 0, w - 24, h)
+    label:SetJustifyV("MIDDLE")
+    b:SetFontString(label)
+    b:SetText(text)
+    b:SetScript("OnClick", onClick)
+    return b
+end
 function UI.Switch(p, x, y, w, h, items, onSelect)
     local group = place(CreateFrame("Frame", nil, p), p, x, y, w, h)
     local buttons = {}
@@ -320,6 +335,9 @@ end
 local function polarityLabel(report)
     return report.polarity == "positive" and "Positive" or "Negative"
 end
+local function identityLabel(report)
+    return A.ReportIdentity.ClassLabel(report.subjectClass) .. " · " .. A.ReportIdentity.RolesLabel(report.subjectRoles)
+end
 local function statusLabel(report)
     if report.resolution then return polarityLabel(report) .. " · Reconciled" end
     return report.polarity == "positive" and "Positive" or "Negative · Open"
@@ -346,6 +364,7 @@ local function renderDetail(r)
     local writable = D.StorageWritable()
     if editingID and (r.id ~= editingID or r.resolution or not writable) then closeEditor() end
     detailTitle:SetText(plain(r.subject))
+    details.identity:SetText(plain(identityLabel(r)))
     detailStatus:SetText(statusLabel(r))
     detailStatus:SetTextColor(rgb(r.resolution and "dim" or r.polarity == "positive" and "green" or "error"))
     detailCategory:SetText(plain(r.category))
@@ -406,6 +425,7 @@ local function drawRows()
             paint(button.bg, active and "selected" or (i % 2 == 0 and "well" or "panel"))
             button.bar:SetAlpha(active and 1 or 0)
             button.name:SetText(plain(compactName(r.subject)))
+            button.identity:SetText(plain(identityLabel(r)))
             button.kind:SetText(plain(r.category))
             button.day:SetText(prettyDate(r.at))
             button.state:SetText(statusLabel(r))
@@ -454,7 +474,7 @@ local function updateList()
         if match and term ~= "" then
             match = false
             for _, v in ipairs({r.subject, r.member, r.author, r.category, r.note,
-                    statusLabel(r), r.resolution and r.resolution.note or ""}) do
+                    statusLabel(r), identityLabel(r), r.resolution and r.resolution.note or ""}) do
                 if v:lower():find(term, 1, true) then match = true break end
             end
         end
@@ -464,7 +484,7 @@ local function updateList()
 end
 local function refreshSearch()
     local team = reviewNames and #reviewNames > 1
-    searchHint:SetText(team and "Search this party's reports" or "Search characters or notes")
+    searchHint:SetText(team and "Search this party's reports" or "Search names, class, roles or notes")
     if search:GetText() == "" then searchHint:Show() else searchHint:Hide() end
     if reviewNames then
         searchLabel:SetText(team and ("Party review (" .. #reviewNames .. " players)") or "Reported player")
@@ -547,9 +567,10 @@ local function buildLedger(p)
         b.bg = fill(b, "panel")
         b.bar = rect(b, 0, 0, 3, 50, "gold")
         rect(b, 0, 50, 294, 1, "line", "ARTWORK", 0.66)
-        b.name = UI.Text(b, "", 14, "ink", 12, 8, 202)
-        b.kind = UI.Text(b, "", 11, "dim", 12, 28, 153)
-        b.state = UI.Text(b, "", 10, "dim", 164, 29, 118)
+        b.name = UI.Text(b, "", 13, "ink", 12, 4, 202)
+        b.identity = UI.Text(b, "", 10, "muted", 12, 21, 270)
+        b.kind = UI.Text(b, "", 10, "dim", 12, 36, 153)
+        b.state = UI.Text(b, "", 10, "dim", 164, 36, 118)
         b.state:SetJustifyH("RIGHT")
         b.day = UI.Text(b, "", 10, "muted", 211, 10, 70)
         b.day:SetJustifyH("RIGHT")
@@ -576,17 +597,18 @@ local function buildLedger(p)
     detailStatus = UI.Text(details, "", 11, "dim", 151, 14, 169)
     detailStatus:SetJustifyH("RIGHT")
     detailTitle = UI.Text(details, "", 19, "ink", 15, 33, 304, 42)
-    detailCategory = UI.Text(details, "", 12, "gold", 15, 76, 301)
-    rect(details, 15, 100, 305, 1, "line")
-    UI.Text(details, "Affected member", 11, "muted", 15, 115, 100)
-    UI.Text(details, "Reported by", 11, "muted", 15, 141, 100)
-    UI.Text(details, "Recorded", 11, "muted", 15, 167, 100)
-    detailMember = UI.Text(details, "", 12, "ink", 124, 113, 196, 26)
-    detailAuthor = UI.Text(details, "", 12, "ink", 124, 139, 196, 26)
-    detailDate = UI.Text(details, "", 12, "dim", 124, 165, 196)
-    rect(details, 15, 191, 305, 1, "line")
-    UI.Text(details, "Report note", 13, "gold", 15, 207, 212)
-    noteScroll = place(CreateFrame("ScrollFrame", nil, details), details, 15, 230, 302, 112)
+    details.identity = UI.Text(details, "", 11, "dim", 15, 76, 301)
+    detailCategory = UI.Text(details, "", 12, "gold", 15, 95, 301)
+    rect(details, 15, 115, 305, 1, "line")
+    UI.Text(details, "Affected member", 11, "muted", 15, 130, 100)
+    UI.Text(details, "Reported by", 11, "muted", 15, 156, 100)
+    UI.Text(details, "Recorded", 11, "muted", 15, 182, 100)
+    detailMember = UI.Text(details, "", 12, "ink", 124, 128, 196, 26)
+    detailAuthor = UI.Text(details, "", 12, "ink", 124, 154, 196, 26)
+    detailDate = UI.Text(details, "", 12, "dim", 124, 180, 196)
+    rect(details, 15, 206, 305, 1, "line")
+    UI.Text(details, "Report note", 13, "gold", 15, 222, 212)
+    noteScroll = place(CreateFrame("ScrollFrame", nil, details), details, 15, 245, 302, 97)
     noteBody = CreateFrame("Frame", nil, noteScroll)
     noteBody:SetSize(300, 112)
     noteScroll:SetScrollChild(noteBody)
@@ -603,7 +625,7 @@ local function buildLedger(p)
     end
     noteScroll:EnableMouseWheel(true)
     noteScroll:SetScript("OnMouseWheel", function(_, delta) scrollNote(-delta * 32) end)
-    details.noteArrows = place(CreateFrame("Frame", nil, details), details, 265, 200, 55, 24)
+    details.noteArrows = place(CreateFrame("Frame", nil, details), details, 265, 215, 55, 24)
     UI.Button(details.noteArrows, "^", 0, 0, 25, 23, function() scrollNote(-80) end)
     UI.Button(details.noteArrows, "v", 30, 0, 25, 23, function() scrollNote(80) end)
     revoke = UI.Button(details, "Withdraw report", 172, 350, 148, 28, function()

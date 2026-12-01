@@ -1,15 +1,23 @@
 local _, A = ...
 local UI, D, P = A.UI, A.Data, A.Professions
 local root, search, profession, online, modeButton, status, range, blank, previous, following, detailTitle, detailBody, scroll
-local recipeModePick, memberPick
+local recipeModePick, memberPick, cooldownPick, cooldownHint
 local rows, matches, mode, onlyOnline, selectedProfession, pageIndex, selectedKey = {}, {}, "recipes", false, 0, 1
-local recipeMode, selectedMember = "known", nil
+local recipeMode, selectedMember, onlyReady = "known", nil, false
 local scope
-local PAGE_SIZE = 7
+local PAGE_SIZE = 6
 local function plain(v) return tostring(v or ""):gsub("|", "||") end
 local function place(f,p,x,y,w,h) f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y); f:SetSize(w,h); return f end
 local function when(at)
     return at and date and date("%d %b %Y",at) or "Unknown"
+end
+local function snapshotTime(at)
+    if not at then return "No cooldown snapshot shared." end
+    local current=(GetServerTime and GetServerTime()) or time()
+    local age=math.max(0,current-at)
+    local elapsed=age<60 and "less than a minute ago" or age<3600 and (math.floor(age/60).."m ago")
+        or age<86400 and (math.floor(age/3600).."h ago") or (math.floor(age/86400).."d ago")
+    return "Snapshot "..(date and date("%d %b %Y %H:%M",at) or tostring(at)).." · "..elapsed
 end
 local function tooltip(self)
     if not self.item then return end
@@ -46,7 +54,12 @@ local function detail(row)
         for _, crafter in ipairs(row.crafters) do
             lines[#lines+1] = plain(crafter.name) .. (crafter.online and "  |cff7dc9b3Online|r" or "  Offline")
             lines[#lines+1] = "Skill " .. crafter.rank .. "/" .. crafter.maxRank .. " · Scanned " .. when(crafter.at)
+            local cooldown=crafter.cooldown or {state="unknown"}
+            lines[#lines+1] = cooldown.state=="ready" and "|cff7dc9b3Off cooldown at snapshot|r"
+                or cooldown.state=="cooldown" and "|cffe2bc7cOn cooldown at snapshot|r" or "Cooldown unknown"
+            lines[#lines+1] = snapshotTime(cooldown.at)
         end
+        lines[#lines+1] = "\nCooldowns are snapshots, not live timers. Open your profession to refresh your snapshot."
         lines[#lines+1] = "\nSkill 300 does not imply a recipe is learned. Materials on hand are not shared."
         detailBody:SetText(table.concat(lines,"\n"))
     else
@@ -85,7 +98,10 @@ local function draw()
             button:Show()
             button:SetText(plain(row.recipe and row.recipe.name or row.name))
             button:GetFontString():SetTextColor(UI.Color((row.key or row.name)==selectedKey and "pale" or "ink"))
-            if mode == "recipes" then button.sub:SetText(plain(row.profession).." · "..#row.crafters.." crafters")
+            if mode == "recipes" then
+                local ready=0
+                for _,crafter in ipairs(row.crafters) do if crafter.cooldown and crafter.cooldown.state=="ready" then ready=ready+1 end end
+                button.sub:SetText(plain(row.profession).." · "..#row.crafters.." crafters · "..ready.." ready")
             else
                 button.sub:SetText((row.online and "Online" or "Offline") .. " · " .. (#row.books==0 and "Not shared yet" or (#row.books.." professions")))
             end
@@ -93,7 +109,8 @@ local function draw()
     end
     if #matches == 0 then
         blank:SetText(not D.Channel() and "Join your guild channel to browse professions."
-            or (mode=="recipes" and ("No matching "..recipeMode.." recipes.\nOpen a profession at skill 300+ to scan it.") or "No matching guild members."))
+            or (mode=="recipes" and (onlyReady and "No crafters were off cooldown\nat their last snapshot."
+                or ("No matching "..recipeMode.." recipes.\nOpen a profession at skill 300+ to scan it.")) or "No matching guild members."))
         blank:Show()
         range:SetText("0 results")
     else
@@ -105,7 +122,7 @@ local function draw()
     detail(chosen)
 end
 local function filter()
-    if mode == "recipes" then matches = P.Search(search:GetText(),selectedProfession,onlyOnline,recipeMode,selectedMember)
+    if mode == "recipes" then matches = P.Search(search:GetText(),selectedProfession,onlyOnline,recipeMode,selectedMember,onlyReady)
     else
         matches = {}
         local term = search:GetText():lower():match("^%s*(.-)%s*$")
@@ -119,7 +136,8 @@ local function filter()
         end
     end
     if recipeModePick then
-        if mode=="recipes" then recipeModePick:Show();memberPick:Show() else recipeModePick:Hide();memberPick:Hide() end
+        if mode=="recipes" then recipeModePick:Show();memberPick:Show();cooldownPick:Show();cooldownHint:Show()
+        else recipeModePick:Hide();memberPick:Hide();cooldownPick:Hide();cooldownHint:Hide() end
     end
     if status then
         local text=P.Status()
@@ -176,8 +194,15 @@ local function build(page)
         pageIndex=1
         filter()
     end)
-    local list=UI.Panel(root,0,97,310,307,"panel")
-    local panel=UI.Panel(root,322,97,324,307,"panel")
+    cooldownPick=UI.Button(root,"All cooldowns",0,95,190,26,function()
+        onlyReady=not onlyReady
+        cooldownPick:SetText(onlyReady and "Ready at snapshot" or "All cooldowns")
+        pageIndex,selectedKey=1,nil
+        filter()
+    end)
+    cooldownHint=UI.Text(root,"Cooldowns reflect each crafter's last scan.",10,"muted",202,102,444)
+    local list=UI.Panel(root,0,130,310,274,"panel")
+    local panel=UI.Panel(root,322,130,324,274,"panel")
     for i=1,PAGE_SIZE do
         local button=UI.Button(list,"",5,5+(i-1)*42,300,39,function(self)
             if self.value then selectedKey=self.value.key or self.value.name; draw() end
@@ -195,7 +220,7 @@ local function build(page)
     detailTitle:GetFontString():SetJustifyH("LEFT")
     detailTitle:HookScript("OnEnter",tooltip)
     detailTitle:HookScript("OnLeave",function() GameTooltip:Hide() end)
-    scroll=place(CreateFrame("ScrollFrame",nil,panel),panel,12,49,300,246)
+    scroll=place(CreateFrame("ScrollFrame",nil,panel),panel,12,49,300,213)
     local body=CreateFrame("Frame",nil,scroll)
     body:SetSize(294,270); scroll:SetScrollChild(body)
     detailBody=UI.Text(body,"",11,"dim",0,0,291,270)
@@ -217,7 +242,8 @@ function UI.RefreshProfessions(page)
     local current=(D.GuildKey() or "").."\031"..(D.Channel() or "").."\031"..(D.Player() or "")
     if current~=scope then
         scope,pageIndex,selectedKey,selectedProfession=current,1,nil,0
-        recipeMode,selectedMember="known",nil
+        recipeMode,selectedMember,onlyReady="known",nil,false
+        cooldownPick:SetText("All cooldowns")
         recipeModePick:SetValue("Known recipes")
         memberPick:SetValue("All guild members")
         profession:SetValue("All professions")

@@ -31,6 +31,7 @@ At login the addon creates **IWRY Report** in your in-game macro list. Open `/ma
 The addon prefers a General macro slot and can use a character slot when General is full. Use `/iwry macro` to see its name and location or retry after freeing a slot.
 
 - **Reported player** identifies the player whose conduct you are recording. **Use target** fills in the selected player's full name.
+- **Class and roles** describe the reported character. Choose a class, and tick any of **Tank**, **Healer**, and **Damage** that apply. No selected role means **Unknown**. Current or recorded teammates can fill these fields; **Look up** requests an exact `/who` match for class when supported. Roles are never guessed from class, and your manual choices take priority. The selected values are saved with the report. Reports created before 1.5.0 keep **Unknown** rather than receiving guessed historical details.
 - **Recent teammates** lets you select someone after leaving an instance. Search by player or instance, then click a row or use the arrow keys and Enter. The addon remembers the 200 most recent distinct dungeon and raid teammates per character, along with their last instance and date. History starts with runs observed after installing this version. Only the player you choose is copied into your report. The teammate list stays on your installation.
 - **Affected guild member** defaults to your character. Enter a guildmate's in-game name when reporting on their behalf.
 - **Reporting party** is filled in from the character submitting the report.
@@ -49,7 +50,7 @@ Hover over a player to see their guild report counts on the unit tooltip, broken
 
 ## Review and reconcile
 
-Search the ledger by character, category, or words in a note. Select a row to see the affected guild member, reporter, date, and full note. Use the report type and category filters to narrow the list.
+Search the ledger by character, class, role, category, or words in a note. Class and roles appear in the report list and details. Select a row to see the affected guild member, reporter, date, and full note. Use the report type and category filters to narrow the list.
 
 Choose **Teamed with** from the **All players** dropdown beside the report count to show reports about people this character has played with. It uses your recent dungeon/raid teammates and saved run participants, including older runs, and works with the search, type, and category filters. Choose **All players** to clear it. Only recorded history counts; guild membership alone does not. Your teammate history stays local. Opening a player or party review resets this filter so their reports remain visible.
 
@@ -103,6 +104,8 @@ Masks reference their exact catalog and include observation coverage. Old, short
 
 Cached contributions remain searchable while their owner is offline. An incomplete scan or interrupted transfer preserves the last complete book. Unlearning a profession publishes its removal when the game confirms the new profession list. Recipe knowledge does not claim that a crafter currently owns the materials. The recipe catalog is separate from the loot index, which still contains only items actually found.
 
+Recipe details also show each crafter's **cooldown snapshot** when their game client exposes it. **Ready at snapshot** finds guildmates whose last scan reported the recipe available; **On cooldown at snapshot** means it was unavailable then. A timestamp shows when the information was captured. Older records and unavailable cooldown information remain **Unknown**. Opening the profession refreshes its snapshot. There is no continuous polling or live availability guarantee, and an old cooldown is not automatically changed to ready when time passes.
+
 ## How sharing works
 
 The addon stores a copy on each participating installation. It discovers peers over guild addon messages and transfers ledger entries through addon whispers. A member who missed a report or reconciliation can receive it later from an online guildmate who has a copy, even if the original reporter is offline. Reporter attribution on relayed entries relies on those members' saved copies. Keep a character online long enough to complete the first sync of a large ledger.
@@ -121,6 +124,12 @@ On the wire, 1.2.0 receives the original report fields. Version 1.2.1 peers can 
 
 Version 1.4.0 keeps its personal features and shared profession/loot domains separate from those legacy event maps. New domains use bounded, checksum-verified background transfers through the same authenticated peers and rate limiter; ledger and availability transfers have priority. Recipe descriptions are reused across crafters, and incomplete generations do not replace a complete book.
 
+Version 1.5.0 adds optional report class/role fields and profession cooldown snapshots without changing existing report fields or recipe-mask positions. Update guildmates to 1.5.0 to display these additions. Older clients continue to display the information they understand.
+
 Starting with 1.2.1, opening an incompatible saved-data version puts the ledger in read-only mode. You can browse recognizable reports from your active channel. Editing, sync, and group warnings pause until you install a compatible addon. On a local downgrade to 1.1.x, a reconciled negative can appear open because those releases predate reconciliation.
 
-To check a future release from the project folder, run `lua tests/schema_compat.lua IWillRememberYou/Data.lua` with Lua 5.1 or LuaJIT. Append the paths to older releases' `Data.lua` files to test their real readers against the same save.
+## Development and packaging
+
+Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
+
+Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.

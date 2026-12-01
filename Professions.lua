@@ -1,5 +1,5 @@
 local _, A = ...
-local D, S, M, P = A.Data, A.Shared, A.RecipeMasks, {}
+local D, S, M, C, P = A.Data, A.Shared, A.RecipeMasks, A.RecipeCooldowns, {}
 A.Professions = P
 
 local PAGE_SIZE, MAX_RECIPES, MAX_PAGES = 24, 16384, 683
@@ -114,6 +114,8 @@ function P.ValidBook(key, b)
         if b.scanned and not b.removed then
             if b.rank<300 or not hash(b.catalogRef) or not M.ValidateMask(b.mask) or b.recipeCount>b.mask.count then return false end
         elseif b.recipeCount~=0 or b.catalogRef~=nil or b.mask~=nil then return false end
+        if b.cooldowns~=nil and (not b.scanned or b.removed or not C or not C.Validate(b.cooldowns,b.mask)
+            or b.cooldowns.at>b.at) then return false end
         return key==bookKey(b.author,b.professionID)
     end
     if not array(b.pages,MAX_PAGES) then return false end
@@ -200,7 +202,10 @@ local function assemble(manifest)
         local refs={}
         for _,ref in ipairs(complete.refs) do if states[ref.id]==true then refs[#refs+1]=ref end end
         if #refs~=manifest.recipeCount then return end
-        local result={manifest=manifest,refs=refs,states=states,catalog=complete.catalog,catalogRefs=complete.refs}
+        local cooldownStates=C and C.Decode(manifest.cooldowns,complete.catalog) or {}
+        if not cooldownStates then return end
+        local result={manifest=manifest,refs=refs,states=states,catalog=complete.catalog,catalogRefs=complete.refs,
+            cooldownStates=cooldownStates}
         profilesMemo[manifest]=result
         return result
     end
@@ -254,6 +259,7 @@ end
 local function sameInput(a,b)
     return a and a.recipes==b.recipes and a.name==b.name and a.rank==b.rank and a.maxRank==b.maxRank
         and a.scanned==b.scanned and a.removed==b.removed and a.scope==b.scope and a.catalog==b.catalog and a.states==b.states
+        and a.cooldowns==b.cooldowns
 end
 local function publish(book)
     local author = D.Player()
@@ -263,6 +269,7 @@ local function publish(book)
     local pending = {book=book,id=book.id,author=author,name=book.name,rank=book.rank,maxRank=book.maxRank,
         scanned=scanned,removed=book.removed,at=book.at or now(),recipes=scanned and book.catalogRecipes or emptyRecipes,scope=publicationScope(),
         catalog=scanned and book.catalog or nil,states=scanned and book.states or nil,
+        cooldowns=scanned and book.cooldowns or nil,
         phase="collect",ids={},refs={},pages={},index=1,knownCount=0,idSeen={}}
     if sameInput(publications[book.id],pending) or sameInput(published[book.id],pending) then return true end
     if not publications[book.id] then publicationQueue[#publicationQueue+1]=book.id end
@@ -290,10 +297,11 @@ local function finishPublication(p)
         manifest.mask=M.Build(p.catalog,p.states)
         if not manifest.mask then return end
         manifest.catalogRef=p.catalogRef
+        manifest.cooldowns=p.cooldowns
     end
     local function content(b)
         return { version=b.version,name=b.name, rank=b.rank, maxRank=b.maxRank, scanned=b.scanned, removed=b.removed,
-            catalogRef=b.catalogRef,mask=b.mask,recipeCount=b.recipeCount }
+            catalogRef=b.catalogRef,mask=b.mask,recipeCount=b.recipeCount,cooldowns=b.cooldowns }
     end
     if prior and P.ValidBook(key, prior) and S.Hash(content(prior)) == S.Hash(content(manifest)) then return true end
     manifest.revision = math.max(p.book.revision or 0, prior and prior.revision or 0) + 1
@@ -493,6 +501,7 @@ function P.ScanOpen()
     local catalog=M.Extend(priorCatalog,id,clean)
     if not catalog then return end
     job = { id=id, ids=clean, pos=1, recipes={}, catalogRecipes={},states={},catalog=catalog,priorRecipes=priorRecipes,
+        cooldowns=C and C.Begin() or nil,
         carry=1,character=D.CharacterKey(), scope=D.Channel(), guild=D.GuildKey() }
     return true
 end
@@ -521,6 +530,7 @@ function P.StepScan(limit)
             if not localBook(book) or book.removed then return end
             book.recipes, book.scanned, book.at = current.recipes, true, now()
             book.catalog,book.catalogRecipes,book.states=current.catalog,current.catalogRecipes,current.states
+            book.cooldowns=C and C.Build(current.catalog,current.cooldowns) or nil
             publish(book)
             if scanAgain then scanAgain,delay,retries=nil,0.3,0 end
             changed()
@@ -530,6 +540,7 @@ function P.StepScan(limit)
             local r,learned = recipe(id, current.id)
             if r == nil then job=nil return end
             current.catalogRecipes[id],current.states[id]=r,learned
+            if C then C.Capture(current.cooldowns,id,learned) end
             if learned then current.recipes[id]=r end
             current.pos = current.pos + 1
         end
@@ -561,7 +572,7 @@ function P.Choices()
     table.sort(list, function(a,b) if a.id == 0 or b.id == 0 then return a.id == 0 end return a.name < b.name end)
     return list
 end
-function P.Search(query, professionID, onlineOnly, mode, selectedMember)
+function P.Search(query, professionID, onlineOnly, mode, selectedMember, readyOnly)
     local term = tostring(query or ""):lower():match("^%s*(.-)%s*$")
     local grouped, result, catalog, members = {}, {}, S.Get("recipes"), P.Members()
     local target=selectedMember or D.Player()
@@ -605,7 +616,11 @@ function P.Search(query, professionID, onlineOnly, mode, selectedMember)
                     for _,ref in ipairs(view.refs) do
                         local key=b.professionID..":"..ref.id
                         local row=grouped[key]
-                        if row then row.crafters[#row.crafters+1]={name=member.name,online=member.online,rank=b.rank,maxRank=b.maxRank,at=b.at} end
+                        local cooldown=C and C.State(view,ref.id) or {state="unknown"}
+                        if row and (not readyOnly or cooldown.state=="ready")
+                            and (mode=="missing" or not selectedMember or D.SameName(selectedMember,member.name)) then
+                            row.crafters[#row.crafters+1]={name=member.name,online=member.online,rank=b.rank,maxRank=b.maxRank,at=b.at,cooldown=cooldown}
+                        end
                     end
                 end
             end
@@ -616,7 +631,8 @@ function P.Search(query, professionID, onlineOnly, mode, selectedMember)
         local hay=row.profession.." "..r.name.." "..(r.outputName or "").." "..(row.missingFor or "")
         for _,crafter in ipairs(row.crafters) do hay=hay.." "..crafter.name end
         for _,reagent in ipairs(r.reagents) do for _,option in ipairs(reagent.options) do hay=hay.." "..option.name end end
-        if (not onlineOnly or #row.crafters>0) and (term=="" or hay:lower():find(term,1,true)) then result[#result+1]=row end
+        if (not onlineOnly or #row.crafters>0) and (not readyOnly or #row.crafters>0)
+            and (term=="" or hay:lower():find(term,1,true)) then result[#result+1]=row end
     end
     table.sort(result,function(a,b) if a.recipe.name == b.recipe.name then return a.key < b.key end return a.recipe.name:lower() < b.recipe.name:lower() end)
     return result

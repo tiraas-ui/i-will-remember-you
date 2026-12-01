@@ -7,7 +7,7 @@ local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.4.1"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.5.0"
 
 function A.GenerateCode()
     local chunks = {}

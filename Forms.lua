@@ -11,6 +11,8 @@ local lastGuild, lastChannel, knownContext
 local switching, confirmingLeave
 local unavailableMessage
 local NOTE_BYTES = 400
+local subjectClass, subjectRoles = "UNKNOWN", "000"
+local classManual, rolesManual, identityGeneration = false, false, 0
 
 local function subpage(parent, x, y, width, height)
     local f = CreateFrame("Frame", nil, parent)
@@ -54,9 +56,56 @@ local function hintWhenEmpty(box, text, width)
     update()
 end
 
+local function drawIdentity(source)
+    if not R.class then return end
+    R.class:SetValue(A.ReportIdentity.ClassLabel(subjectClass))
+    for i, box in ipairs(R.roles) do box:SetChecked(subjectRoles:sub(i, i) == "1") end
+    R.identityHint:SetText(source or "Choose a class and roles, or look up the character's class.")
+end
+
+local function clearIdentity()
+    identityGeneration = identityGeneration + 1
+    subjectClass, subjectRoles, classManual, rolesManual = "UNKNOWN", "000", false, false
+    drawIdentity()
+end
+
+local function fillIdentity()
+    local info = A.ReportIdentity.Resolve(R.subject:GetText())
+    if not classManual and info.classToken and info.classToken ~= "UNKNOWN" then subjectClass = info.classToken end
+    if not rolesManual and info.roles and info.roles ~= "000" then subjectRoles = info.roles end
+    drawIdentity(info.source ~= "Unknown" and ("Filled from " .. info.source) or nil)
+end
+
+local function setSubject(name)
+    R.subject:SetText(name)
+    fillIdentity()
+end
+
+local function lookUpClass()
+    local generation, name = identityGeneration, R.subject:GetText()
+    R.identityHint:SetText("Looking up the character's class...")
+    local ok, status = A.ReportIdentity.RequestWho(name, function(_, info, result)
+        if generation ~= identityGeneration or R.subject:GetText() ~= name then return end
+        if info and not classManual then subjectClass = info.classToken or "UNKNOWN" end
+        drawIdentity(info and (classManual and "Lookup complete; your class selection was kept." or "Class from /who. Choose roles yourself.")
+            or "No exact /who result. Choose the class manually.")
+    end)
+    if not ok then
+        local messages = {
+            invalid = "Enter a full character name before looking up their class.",
+            unavailable = "/who is unavailable here. Choose the class manually.",
+            busy = "A /who lookup is already pending. Try again shortly.",
+            cooldown = "Please wait before another /who lookup.",
+            failed = "/who could not be sent. Choose the class manually.",
+        }
+        R.identityHint:SetText(messages[status] or "Class lookup unavailable. Choose it manually.")
+    end
+end
+
 local function resetReport()
     if R.picker then R.picker:Hide() end
     R.subject:SetText("")
+    clearIdentity()
     R.member:SetText(D.Player() or "")
     R.note:SetText("")
     reportType = "negative"
@@ -72,7 +121,7 @@ local function useTarget()
         feedback(R.status, reason or "Select another player, or choose Recent teammates.", true)
         return
     end
-    R.subject:SetText(name)
+    setSubject(name)
     R.subject:ClearFocus()
     feedback(R.status, "")
 end
@@ -87,7 +136,8 @@ local function saveReport()
         feedback(R.status, "Choose a category for this report.", true)
         return
     end
-    local ok, err = D.AddReport(R.subject:GetText(), R.member:GetText(), selectedCategory, R.note:GetText(), reportType)
+    fillIdentity()
+    local ok, err = D.AddReport(R.subject:GetText(), R.member:GetText(), selectedCategory, R.note:GetText(), reportType, subjectClass, subjectRoles)
     if not ok then
         feedback(R.status, err, true)
         return
@@ -121,7 +171,7 @@ local function openTeammates(page)
         end
         local function selectRow(r)
             if not r then return end
-            R.subject:SetText(r.name)
+            setSubject(r.name)
             feedback(R.status, "")
             close()
         end
@@ -218,35 +268,57 @@ local function buildReport(page)
     UI.Button(page, "Use target", 366, 38, 98, 34, useTarget)
     UI.Button(page, "Recent teammates", 474, 38, 154, 34, function() openTeammates(page) end)
 
-    UI.Text(page, "Affected guild member", 14, "ink", 18, 94, 294)
-    R.member = UI.Input(page, 18, 119, 294, 34, 96)
-    UI.Text(page, "Reporting party", 14, "ink", 334, 94, 292)
-    local reporterBox = UI.Panel(page, 334, 119, 294, 34, "panel")
+    UI.Text(page, "Class", 12, "dim", 18, 84, 294)
+    UI.Text(page, "Roles (none = Unknown)", 12, "dim", 334, 84, 294)
+    R.class = UI.Pick(page, 18, 104, 200, 30, A.ReportIdentity.Classes, function(item)
+        subjectClass, classManual = item.token, true
+        drawIdentity("Your class selection will be saved with this report.")
+    end, function(item) return item.label end)
+    UI.Button(page, "Look up", 226, 104, 92, 30, lookUpClass)
+    R.roles = {}
+    local roleLabels, roleX, roleWidths = {"Tank", "Healer", "Damage"}, {334, 427, 527}, {88, 94, 101}
+    for i, label in ipairs(roleLabels) do
+        R.roles[i] = UI.Checkbox(page, label, roleX[i], 104, roleWidths[i], 30, function()
+            local bits = {}
+            for n, box in ipairs(R.roles) do bits[n] = box:GetChecked() and "1" or "0" end
+            subjectRoles, rolesManual = table.concat(bits), true
+            drawIdentity("Selected roles: " .. A.ReportIdentity.RolesLabel(subjectRoles))
+        end)
+    end
+    R.identityHint = UI.Text(page, "", 11, "muted", 18, 138, 610, 16)
+    R.subject:HookScript("OnTextChanged", clearIdentity)
+    R.subject:HookScript("OnEditFocusLost", fillIdentity)
+    page:HookScript("OnHide", function() identityGeneration = identityGeneration + 1 end)
+
+    UI.Text(page, "Affected guild member", 14, "ink", 18, 158, 294)
+    R.member = UI.Input(page, 18, 177, 294, 32, 96)
+    UI.Text(page, "Reporting party", 14, "ink", 334, 158, 292)
+    local reporterBox = UI.Panel(page, 334, 177, 294, 32, "panel")
     R.reporter = UI.Text(reporterBox, "", 14, "dim", 10, 6, 273, 21)
 
-    UI.Text(page, "Report type", 14, "ink", 18, 178, 294)
-    R.type = UI.Switch(page, 18, 202, 294, 34, reportTypes, function(key)
+    UI.Text(page, "Report type", 14, "ink", 18, 223, 294)
+    R.type = UI.Switch(page, 18, 244, 294, 32, reportTypes, function(key)
         if reportType == key then return end
         reportType, selectedCategory = key, nil
         R.category:SetValue("Select a category")
         feedback(R.status, "")
     end)
-    UI.Text(page, "Category", 14, "ink", 334, 178, 140)
-    UI.Button(page, "Manage categories", 480, 171, 148, 26, function()
+    UI.Text(page, "Category", 14, "ink", 334, 223, 140)
+    UI.Button(page, "Manage categories", 480, 215, 148, 26, function()
         categoryType = reportType
         UI.ShowPage("guild")
     end)
-    R.category = UI.Pick(page, 334, 202, 294, 34, function()
+    R.category = UI.Pick(page, 334, 244, 294, 32, function()
         return D.Categories(reportType)
     end, function(label)
         selectedCategory = label
         R.category:SetValue(label)
         feedback(R.status, "")
     end)
-    UI.Text(page, "Report note", 14, "ink", 18, 261, 346)
-    R.count = UI.Text(page, "0 / 400 bytes", 12, "muted", 425, 263, 201)
+    UI.Text(page, "Report note", 14, "ink", 18, 294, 346)
+    R.count = UI.Text(page, "0 / 400 bytes", 12, "muted", 425, 296, 201)
     R.count:SetJustifyH("RIGHT")
-    R.note = UI.Input(page, 18, 285, 610, 97, NOTE_BYTES, true)
+    R.note = UI.Input(page, 18, 315, 610, 77, NOTE_BYTES, true)
     if R.note.SetMaxBytes then R.note:SetMaxBytes(NOTE_BYTES) end
     R.note:HookScript("OnTextChanged", function(self)
         R.count:SetText(("%d / %d bytes"):format(#self:GetText(), NOTE_BYTES))
@@ -431,14 +503,14 @@ function UI.BuildForms(reportPage, guildPage)
     buildGuild(guildPage)
     UI.RefreshForms("guild", true)
     if pendingSubject then
-        R.subject:SetText(pendingSubject)
+        setSubject(pendingSubject)
         pendingSubject = nil
     end
 end
 
 function UI.SetReportSubject(name)
     if name == nil then return end
-    if R.subject then R.subject:SetText(name) else pendingSubject = name end
+    if R.subject then setSubject(name) else pendingSubject = name end
 end
 
 function UI.RefreshForms(page, entering)

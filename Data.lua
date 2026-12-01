@@ -506,6 +506,24 @@ end
 -- at submission and never depends on a later category addition or sync order.
 local reportPolarity = { R = "negative", P = "positive" }
 local categoryPolarity = { C = "negative", G = "positive" }
+local reportClasses = {
+    UNKNOWN = true, DEATHKNIGHT = true, DEMONHUNTER = true, DRUID = true,
+    EVOKER = true, HUNTER = true, MAGE = true, MONK = true, PALADIN = true,
+    PRIEST = true, ROGUE = true, SHAMAN = true, WARLOCK = true, WARRIOR = true,
+}
+
+-- These optional snapshot fields travel through Sync's additive extensions.
+-- Missing fields on an older report stay missing; only new reports default
+-- to UNKNOWN/000. Roles are Tank, Healer, Damage in that fixed order.
+local function validSubjectClass(value)
+    if not readable(value) then return false end
+    return value == nil or (type(value) == "string" and #value <= 32 and reportClasses[value] == true)
+end
+
+local function validSubjectRoles(value)
+    if not readable(value) then return false end
+    return value == nil or (type(value) == "string" and #value == 3 and value:match("^[01][01][01]$") ~= nil)
+end
 
 local function followupMatches(event, original)
     return type(original) == "table" and type(original.at) == "number" and reportPolarity[original.kind] and D.SameName(original.author, event.author)
@@ -532,6 +550,7 @@ function D.ValidRecord(r, mapID)
         if reportPolarity[kind] then
             return r.subject ~= nil and r.member ~= nil and r.note ~= nil and r.subject == D.FullName(r.subject)
                 and r.member == D.FullName(r.member) and r.note == plain(r.note, 400, true)
+                and validSubjectClass(r.subjectClass) and validSubjectRoles(r.subjectRoles)
         end
     end
     return true
@@ -713,6 +732,7 @@ local function currentView()
             local row = {
                 kind = item.kind, id = item.id, author = item.author, at = item.at, subject = item.subject,
                 member = item.member, category = item.category, note = item.note, polarity = polarity,
+                subjectClass = item.subjectClass, subjectRoles = item.subjectRoles,
                 resolution = resolutions and resolutions[1], resolutions = resolutions,
                 status = resolutions and "reconciled" or (polarity == "positive" and "positive" or "open"),
             }
@@ -793,10 +813,12 @@ function D.AddCategory(raw, polarity)
     return insert(records, item, true)
 end
 
-function D.AddReport(subject, member, category, note, polarity)
+function D.AddReport(subject, member, category, note, polarity, subjectClass, subjectRoles)
     local writable, reason = D.StorageWritable()
     if not writable then return nil, reason end
     if not D.Channel() then return nil, "Join a guild channel first." end
+    if not validSubjectClass(subjectClass) then return nil, "Choose a valid reported character class." end
+    if not validSubjectRoles(subjectRoles) then return nil, "Choose valid reported character roles." end
     local key = type(category) == "string" and category:lower()
     local cats = currentView().byCategory
     if not polarity and key and cats.negative[key] and cats.positive[key] then
@@ -817,6 +839,7 @@ function D.AddReport(subject, member, category, note, polarity)
     item.category = label
     item.note = plain(note, 400, true)
     if not item.note then return nil, "Enter a note of 1–400 bytes without formatting codes." end
+    item.subjectClass, item.subjectRoles = subjectClass or "UNKNOWN", subjectRoles or "000"
     return insert(records, item, true)
 end
 
