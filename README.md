@@ -2,17 +2,17 @@
 
 A shared player ledger and guild planning addon for World of Warcraft Forever, interface 16001. Record encounters, search your runs and loot, discover guild recipes, and plan around your guild's levels, roles, and availability.
 
-[View the ledger with fictional example reports](Preview.png)
+Illustrative interface previews with anonymous sample data (not live game screenshots):
 
-[View the report form and recent teammates picker](ReportPreview.png)
+[View the guild ledger preview](https://media.forgecdn.net/attachments/2310/247/ledger-png.png)
 
-[View the weekly raid availability grid](RaidPreview.png)
+[View the weekly raid availability preview](https://media.forgecdn.net/attachments/2310/254/availability-png.png)
 
 ## Install
 
-Exit the game and extract the ZIP to a folder. On Windows, double-click `Install-Forever.cmd`. It locates the default Forever client, copies the addon, and checks every installed file. For a custom installation, drag the `_forever_` folder onto the installer.
+Download the addon ZIP attached to the latest [GitHub Release](https://github.com/tiraas-ui/i-will-remember-you/releases/latest). Exit the game and extract the ZIP to a folder.
 
-For a manual install, copy the extracted `IWillRememberYou` folder into `World of Warcraft\_forever_\Interface\AddOns\`. The resulting folder should contain `IWillRememberYou\IWillRememberYou.toc`. Enable **I Will Remember You (Forever)** in the AddOns list and enter the world. Type `/iwry` or click the pink crying bear on the minimap or in the lower-left corner of the world map to open the ledger. Right-click either bear to open a report.
+Copy the extracted `IWillRememberYou` folder into `World of Warcraft\_forever_\Interface\AddOns\`. The resulting folder should contain `IWillRememberYou\IWillRememberYou.toc`. Enable **I Will Remember You (Forever)** in the AddOns list and enter the world. Type `/iwry` or click the pink crying bear on the minimap or in the lower-left corner of the world map to open the ledger. Right-click either bear to open a report.
 
 ## Connect your guild
 
