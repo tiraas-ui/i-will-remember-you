@@ -133,3 +133,5 @@ Starting with 1.2.1, opening an incompatible saved-data version puts the ledger 
 Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
 
 Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.
+
+The **Test and release addon** GitHub Actions workflow runs the committed Lua checks and this packager when the version or release tooling changes on `main`. It publishes the matching tag, changelog notes, and ZIP after validation. It can also be started manually on `main`; existing published assets are preserved.

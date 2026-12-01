@@ -1,0 +1,91 @@
+name: Test and release addon
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - IWillRememberYou.toc
+      - tools/Package.ps1
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: addon-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.1
+
+      - name: Compile and test
+        run: |
+          set -euo pipefail
+          lua5.1 -e 'for f in io.lines("IWillRememberYou.toc") do f=f:gsub("\r$", ""); if f:match("%.lua$") then assert(loadfile(f)) end end'
+          lua5.1 tests/report_metadata.lua .
+          lua5.1 tests/report_identity.lua
+          lua5.1 tests/recipe_cooldowns.lua .
+          lua5.1 tests/addon_smoke.lua .
+
+      - name: Build verified runtime ZIP
+        shell: pwsh
+        run: ./tools/Package.ps1
+
+      - name: Read version and release notes
+        shell: python
+        run: |
+          import os, pathlib, re
+          toc = pathlib.Path("IWillRememberYou.toc").read_text()
+          version = re.search(r"^## Version: (\d+\.\d+\.\d+)$", toc, re.M).group(1)
+          changelog = pathlib.Path("CHANGELOG.md").read_text()
+          notes = re.search(r"^## " + re.escape(version) + r"(?:[ \t]+[^\n]*)?\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
+          if not notes:
+              raise SystemExit("Missing changelog section for " + version)
+          pathlib.Path("release-notes.md").write_text(notes.group(1).strip() + "\n")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write("ADDON_VERSION=" + version + "\n")
+
+      - name: Publish matching release and ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$ADDON_VERSION"
+          asset="IWillRememberYou-$ADDON_VERSION.zip"
+          if gh release view "$tag" --json assets,isDraft > release.json 2>/dev/null; then
+            if jq -e '.isDraft' release.json > /dev/null; then
+              echo "An existing draft requires review before publication."
+              exit 1
+            fi
+            if jq -e --arg asset "$asset" '.assets[] | select(.name == $asset and .state == "uploaded")' release.json > /dev/null; then
+              echo "Release asset already exists; leaving it unchanged."
+              exit 0
+            fi
+            git fetch origin "refs/tags/$tag:refs/tags/$tag" --depth=1
+            test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+            gh release upload "$tag" "dist/$asset"
+          else
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+            test "$head" = "$GITHUB_SHA"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+              git fetch origin "refs/tags/$tag:refs/tags/$tag" --depth=1
+              test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+            fi
+            gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" \
+              --title "I Will Remember You $tag" --notes-file release-notes.md
+          fi
