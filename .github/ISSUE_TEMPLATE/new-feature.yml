@@ -1,0 +1,35 @@
+name: New feature
+description: Plan an addon feature with clear scope and validation.
+title: "[Feature]: "
+labels:
+  - new feature
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What does the player need to do, and what prevents it today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_behavior
+    attributes:
+      label: Proposed behavior and scope
+      description: Describe the intended player experience, what is included, and any explicit limits.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance criteria
+      description: List observable conditions that must hold for this feature to be complete.
+      placeholder: Use a checklist of concrete outcomes.
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests and validation
+      description: Describe relevant automated checks, in-game checks, and important edge cases.
+    validations:
+      required: true
