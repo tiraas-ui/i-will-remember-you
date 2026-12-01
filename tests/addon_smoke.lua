@@ -58,6 +58,12 @@ local function world(saved,options)
     function methods:GetFontString() return self.font end
     function methods:SetFont(path,size) self.fontSize=size end
     function methods:GetFont() return "font",self.fontSize or 12,"" end
+    function methods:SetTexture(value) self.texture=value end
+    function methods:GetTexture() return self.texture end
+    function methods:SetTextColor(r,g,b,a) self.textColor={r,g,b,a or 1} end
+    function methods:GetTextColor() return unpack(self.textColor or {1,1,1,1}) end
+    function methods:SetVertexColor(r,g,b,a) self.vertexColor={r,g,b,a or 1} end
+    function methods:GetVertexColor() return unpack(self.vertexColor or {1,1,1,1}) end
     function methods:SetFocus() self.focus=true;if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end end
     function methods:ClearFocus() if self.focus then self.focus=false;if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end end
     function methods:HasFocus() return self.focus end
@@ -124,7 +130,7 @@ local function world(saved,options)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.5.1" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.5.2" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -172,7 +178,7 @@ local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.5.1" and w.ns.Version=="1.5.1" and w.ns.Shared and w.ns.Professions and w.ns.Loot,"Full TOC modules and version must load")
+check(w.tocVersion=="1.5.2" and w.ns.Version=="1.5.2" and w.ns.Shared and w.ns.Professions and w.ns.Loot,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -565,4 +571,125 @@ check(not readonlyNotes.ns.Data.StorageWritable() and not readonlyNotes.ns.Data.
 readonlyNotes.ns.UI.ShowPage("guild")
 check(not readonlyNotes:Click("Use guild note"),"Guild-note button is disabled in readonly mode")
 check(sameTables(readonlyNotes.env.IWillRememberYouDB,futureNoteSave),"Readonly note discovery leaves future saved data untouched")
+
+-- Item presentation enriches observed receipts without rewriting their history.
+local lootUI=world()
+local LD2,LR,LL,LU=lootUI.ns.Data,lootUI.ns.Runs,lootUI.ns.Loot,lootUI.ns.UI
+check(LD2.Join("1020304050607080"),"Loot presentation fixture joins a channel")
+local sampleItems={
+    [4101]={name="Green Hood",quality=2,itemLevel=50,requiredLevel=40,equipLoc="INVTYPE_HEAD",icon=11101},
+    [4102]={name="Blue Hood",quality=3,itemLevel=62,requiredLevel=55,equipLoc="INVTYPE_HEAD",icon=11102},
+    [4103]={name="Purple Staff",quality=4,itemLevel=70,requiredLevel=60,equipLoc="INVTYPE_2HWEAPON",icon=11103},
+    [4104]={name="Uncached Boots",quality=3,itemLevel=47,requiredLevel=35,equipLoc="INVTYPE_FEET",icon=11104},
+    [4105]={name="Supply Potion",quality=2,itemLevel=20,requiredLevel=0,equipLoc="",icon=11105},
+    [4106]={name="Ancient Blue Hood",quality=3,itemLevel=58,requiredLevel=48,equipLoc="INVTYPE_HEAD",icon=11106},
+}
+local qualityHex={[2]="1eff00",[3]="0070dd",[4]="a335ee"}
+local links,cache={},{}
+for id,item in pairs(sampleItems) do
+    links[id]="|cff"..qualityHex[item.quality].."|Hitem:"..id.."|h["..item.name.."]|h|r"
+    cache[id]=item
+end
+lootUI.env.GetItemInfo=function(value)
+    local id=tonumber(value) or (type(value)=="string" and tonumber(value:match("item:(%d+)")))
+    local item=cache[id]
+    if item then return item.name,links[id],item.quality,item.itemLevel,item.requiredLevel,"Armor","Cloth",1,item.equipLoc,item.icon,0 end
+end
+lootUI.env.GetItemQualityColor=function(quality)
+    local colors={[2]={.12,1,0},[3]={0,.44,.87},[4]={.64,.21,.93}}
+    return unpack(colors[quality] or {1,1,1})
+end
+local requestedItems={}
+lootUI.env.C_Item={RequestLoadItemDataByID=function(id) requestedItems[id]=true end}
+lootUI.env.LOOT_ITEM_SELF="You receive loot: %s."
+lootUI.env.LOOT_ITEM="%s receives loot: %s."
+lootUI.inside=true
+lootUI:Event("GROUP_JOINED",1,"Party-loot-presentation")
+lootUI:Event("ZONE_CHANGED_NEW_AREA");lootUI:Tick(.3)
+local lootRun=LR.Current()
+check(lootRun~=nil,"Loot UI fixture records a real run")
+lootRun.sharedID=lootUI.ns.Shared.Hash({party="Party-loot-presentation",run=1})
+for _,id in ipairs({4105,4104,4103,4102,4101}) do
+    LL.Receive("You receive loot: "..links[id]..".",id)
+end
+check(#lootRun.loot==5,"Five observed loot messages create five receipts")
+check(LR.SetManual(lootRun.id,true),"Loot fixture run can be marked complete")
+lootUI.inside=false;lootUI:Event("GROUP_LEFT",1,"Party-loot-presentation");lootUI:Event("ZONE_CHANGED_NEW_AREA");LL.Flush();lootUI:Tick(.3)
+local olderRun=copy(lootRun)
+olderRun.id,olderRun.instance="older-loot-fixture","Older Dungeon"
+olderRun.startedAt,olderRun.endedAt=lootUI.at-10*86400,lootUI.at-10*86400+1800
+olderRun.inside,olderRun.sharedID,olderRun.sources,olderRun.lootSerial=false,nil,{},1
+olderRun.loot={{id=1,at=olderRun.startedAt+900,itemID=4106,name=sampleItems[4106].name,link=links[4106],quality=3,recipient=lootUI.name,quantity=1}}
+LD2.LocalStore("runs",true).records[olderRun.id]=olderRun
+check(#LR.List("Older Dungeon")==1,"Historical loot fixture remains a valid stored run")
+cache[4104]=nil
+local historicalBefore=copy(lootRun.loot)
+LU.ShowPage("history");check(lootUI:Click("Loot history"),"Updated loot history opens")
+local function itemRows()
+    local result={}
+    for _,f in ipairs(lootUI.frames) do if f.entry and f.title and f.meta and f:IsVisible() then result[#result+1]=f end end
+    return result
+end
+local function itemRow(id)
+    for _,f in ipairs(itemRows()) do if f.entry.receipt and f.entry.receipt.itemID==id then return f end end
+end
+local function historySearch(text)
+    for _,f in ipairs(lootUI.frames) do if f.kind=="EditBox" and f:IsVisible() then f:SetText(text);return end end
+end
+local function colorIs(font,r,g,b)
+    local x,y,z=font:GetTextColor()
+    return math.abs(x-r)<.0001 and math.abs(y-g)<.0001 and math.abs(z-b)<.0001
+end
+check(#itemRows()==4,"Loot presentation uses four readable item rows per page")
+local green,blue,purple,uncached=itemRow(4101),itemRow(4102),itemRow(4103),itemRow(4104)
+check(green and blue and purple and uncached,"First page contains the expected current-run receipts")
+check(colorIs(green.title,.12,1,0) and colorIs(blue.title,0,.44,.87) and colorIs(purple.title,.64,.21,.93),"Green, blue, and epic loot retain distinct rarity colors")
+check(green.icon:IsShown() and green.icon:GetTexture()==11101 and blue.icon:GetTexture()==11102,"Rows display each item's own icon")
+check(green.meta:GetText():find("Item level 50",1,true) and green.meta:GetText():find("Required level 40",1,true),"Item level and required level are separately labelled")
+green:Click()
+check(colorIs(green.title,.12,1,0) and green.selection:IsShown(),"Selection uses its separate marker without replacing the rarity color")
+check(uncached.icon:IsShown() and uncached.icon:GetTexture()=="Interface\\Icons\\INV_Misc_QuestionMark" and uncached.meta:GetText():find("Unknown",1,true),"Uncached receipt displays a placeholder icon and explicit unknown metadata")
+check(requestedItems[4104],"Uncached observed receipt requests item data when the client API is available")
+
+check(lootUI:Click("All slots") and lootUI:Click("Head"),"Equipment slot dropdown can select Head")
+historySearch("Blue")
+check(#itemRows()==2,"Slot and text search compose across recent and older runs")
+check(lootUI:Click("Green and higher") and lootUI:Click("Blue and higher") and #itemRows()==2,"Rarity composes with slot and search")
+check(lootUI:Click("Blue and higher") and lootUI:Click("Epic and higher") and #itemRows()==0,"Stricter rarity excludes non-epic matches")
+check(lootUI:Click("Epic and higher") and lootUI:Click("Blue and higher"),"Rarity filter can be restored")
+check(lootUI:Click("All dates") and lootUI:Click("Last 7 days") and #itemRows()==1,"Date filter composes with slot, rarity, and search")
+check(lootUI:Click("Last 7 days") and lootUI:Click("All dates") and #itemRows()==2,"Older matching receipts return when date restriction is removed")
+check(lootUI:Click("Runs"),"Runs can be selected with item filters set")
+local runRow
+for _,f in ipairs(itemRows()) do if f.entry.id==lootRun.id then runRow=f end end
+check(runRow~=nil,"Current run remains available in Runs view")
+runRow:Click()
+check(lootUI:Click("Run loot") and #itemRows()==1 and itemRows()[1].entry.run.id==lootRun.id,"Per-run filter composes with remembered slot and rarity")
+check(lootUI:Click("All loot") and #itemRows()==2,"All loot clears only the run restriction")
+check(lootUI:Click("Blue and higher") and lootUI:Click("Green and higher"),"Green rarity is restored for remaining filters")
+check(lootUI:Click("Head") and lootUI:Click("Not equipment") and #itemRows()==1 and itemRows()[1].entry.receipt.itemID==4105,"Not equipment includes known non-equipment without treating it as unknown")
+check(itemRows()[1].meta:GetText():find("No level requirement",1,true),"Required level zero is displayed as no level requirement")
+check(lootUI:Click("Not equipment") and lootUI:Click("Unknown") and #itemRows()==1 and itemRows()[1].entry.receipt.itemID==4104,"Unknown slot includes only unresolved equipment metadata")
+cache[4104]=sampleItems[4104]
+lootUI:Event("GET_ITEM_INFO_RECEIVED",4104,true);lootUI:Tick(.2)
+check(#itemRows()==0,"Asynchronous item data refresh immediately removes a resolved item from Unknown slot")
+check(lootUI:Click("Unknown") and lootUI:Click("All slots"),"All slots can be restored after asynchronous filtering")
+historySearch("Uncached Boots")
+local resolved=itemRow(4104)
+check(resolved and resolved.icon:GetTexture()==11104 and resolved.meta:GetText():find("Item level 47",1,true) and resolved.meta:GetText():find("Required level 35",1,true),"Old receipt refreshes icon and separate level fields once the exact item is cached")
+check(sameTables(lootRun.loot,historicalBefore),"Presentation and async enrichment do not rewrite recorded receipts")
+historySearch("")
+check(lootUI:Click("Item statistics"),"Item statistics opens after enriched loot rows")
+check(#itemRows()>0,"Statistics row clearing is exercised on actual visible item results")
+local neutralR,neutralG,neutralB=lootUI.ns.UI.Color("ink")
+for _,f in ipairs(itemRows()) do
+    check(not f.icon:IsShown() and f.icon:GetTexture()==nil and not f.meta:IsShown() and f.meta:GetText()=="","Reused statistics rows clear loot-only icon and level text")
+    check(colorIs(f.title,neutralR,neutralG,neutralB),"Statistics rows reset rarity color to the ordinary title color")
+end
+check(lootUI:Click("Runs"),"Runs opens after item statistics")
+check(#itemRows()==2,"Run row clearing is exercised on both recorded runs")
+for _,f in ipairs(itemRows()) do
+    check(not f.icon:IsShown() and f.icon:GetTexture()==nil and not f.meta:IsShown() and f.meta:GetText()=="","Reused run rows clear loot-only icon and level text")
+    check(colorIs(f.title,neutralR,neutralG,neutralB),"Run rows cannot inherit the last loot rarity color")
+end
 print(checks.." complete addon smoke checks passed")

@@ -10,6 +10,153 @@ end
 local EPOCH, ID = 4102444800, 2147483647
 local function changed() if A.Changed then A.Changed(false) end end
 local function itemID(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) end
+local slots = {
+    {"INVTYPE_HEAD", "Head"}, {"INVTYPE_NECK", "Neck"}, {"INVTYPE_SHOULDER", "Shoulder"},
+    {"INVTYPE_BODY", "Shirt"}, {"INVTYPE_CHEST", "Chest"}, {"INVTYPE_ROBE", "Robe"},
+    {"INVTYPE_WAIST", "Waist"}, {"INVTYPE_LEGS", "Legs"}, {"INVTYPE_FEET", "Feet"},
+    {"INVTYPE_WRIST", "Wrist"}, {"INVTYPE_HAND", "Hands"}, {"INVTYPE_FINGER", "Finger"},
+    {"INVTYPE_TRINKET", "Trinket"}, {"INVTYPE_CLOAK", "Back"}, {"INVTYPE_WEAPON", "One-hand"},
+    {"INVTYPE_2HWEAPON", "Two-hand"}, {"INVTYPE_WEAPONMAINHAND", "Main hand"}, {"INVTYPE_WEAPONOFFHAND", "Off hand"},
+    {"INVTYPE_HOLDABLE", "Held in off hand"}, {"INVTYPE_SHIELD", "Shield"}, {"INVTYPE_RANGED", "Ranged"},
+    {"INVTYPE_RANGEDRIGHT", "Ranged (right)"}, {"INVTYPE_THROWN", "Thrown"}, {"INVTYPE_RELIC", "Relic"},
+    {"INVTYPE_TABARD", "Tabard"}, {"INVTYPE_BAG", "Bag"}, {"INVTYPE_QUIVER", "Quiver"}, {"INVTYPE_AMMO", "Ammo"},
+    {"INVTYPE_PROFESSIONTOOL", "Profession tool"}, {"INVTYPE_PROFESSIONGEAR", "Profession equipment"},
+}
+local slotNames = {}
+for _, slot in ipairs(slots) do slotNames[slot[1]] = slot[2] end
+local function slotLabel(value)
+    if value == "" then return "Not equipment" end
+    if not slotNames[value] then return "Unknown" end
+    local localized = read(_G[value])
+    return type(localized) == "string" and #localized > 0 and #localized <= 128 and localized or slotNames[value]
+end
+function L.SlotChoices()
+    local choices = {{value="ALL",label="All slots"}, {value="EQUIPMENT",label="All equipment"},
+        {value="NONE",label="Not equipment"}, {value="UNKNOWN",label="Unknown"}}
+    for _, slot in ipairs(slots) do choices[#choices + 1] = {value=slot[1],label=slotLabel(slot[1])} end
+    return choices
+end
+local function itemString(link)
+    if type(link) ~= "string" or #link > 1024 then return end
+    return link:match("|H(item:[^|]+)|h") or link:match("^(item:[^|]+)$")
+end
+local function itemIdentity(link)
+    local payload = itemString(link)
+    if not payload then return end
+    -- The client may expand omitted zero/default fields. Ignore only empty
+    -- versus zero padding; every nonzero suffix, bonus and level stays in its
+    -- original position, so distinct item variants cannot collapse together.
+    local fields = {}
+    for field in (payload:sub(6) .. ":"):gmatch("(.-):") do fields[#fields + 1] = field == "" and "0" or field end
+    while #fields > 1 and fields[#fields] == "0" do table.remove(fields) end
+    return table.concat(fields, ":")
+end
+local function texture(value)
+    value = read(value)
+    if integer(value, 1, ID) or (type(value) == "string" and #value > 0 and #value <= 512 and not value:find("[%c|]")) then return value end
+end
+-- These are view caches, keyed by the complete observed link rather than a
+-- base item ID. They never add fields to saved receipts or shared samples.
+local viewOwner, requestOwner, observedLinks, linksByID, viewCache, requested = nil, nil, {}, {}, {}, {}
+local function resetView()
+    viewOwner, observedLinks, linksByID, viewCache = nil, {}, {}, {}
+end
+local function viewScope()
+    local owner = D.CharacterKey and D.CharacterKey() or (D.Player and D.Player())
+    if owner ~= viewOwner then
+        viewOwner, observedLinks, linksByID, viewCache = owner, {}, {}, {}
+    end
+    if owner ~= requestOwner then requestOwner, requested = owner, {} end
+end
+local function observe(receipt)
+    if type(receipt) ~= "table" then return end
+    local link, id = read(receipt.link), read(receipt.itemID)
+    if not integer(id, 1, ID) or itemID(link) ~= id or not itemString(link) then return end
+    observedLinks[link] = id
+    linksByID[id] = linksByID[id] or {}
+    linksByID[id][link] = true
+    return link, id
+end
+local function detailInfo(link)
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    if type(get) ~= "function" then return end
+    local ok, name, canonical, quality, level, required, _, _, _, equipLoc, icon = pcall(get, link)
+    name, canonical = read(name), read(canonical)
+    -- A cached base item or another suffix/bonus variant is not evidence for
+    -- this receipt. The display name/color may differ; the item payload may not.
+    if not ok or type(name) ~= "string" or name == "" or itemIdentity(canonical) ~= itemIdentity(link) then return end
+    quality, level, required, equipLoc = read(quality), read(level), read(required), read(equipLoc)
+    local detailed = C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo
+    if type(detailed) == "function" then
+        local got, actual = pcall(detailed, link)
+        level = got and read(actual) or nil
+    end
+    return {quality=integer(quality,0,8) and quality or nil, icon=texture(icon),
+        itemLevel=integer(level,0,100000) and level or nil, requiredLevel=integer(required,0,10000) and required or nil,
+        equipLoc=(equipLoc == "" or (type(equipLoc) == "string" and slotNames[equipLoc])) and equipLoc or nil}
+end
+local function enrich(link)
+    local metadata = detailInfo(link)
+    local cache, updated = viewCache[link] or {}, false
+    if metadata then
+        for key, value in pairs(metadata) do
+            if cache[key] ~= value then cache[key], updated = value, true end
+        end
+    end
+    viewCache[link] = cache
+    return cache, updated
+end
+local function requestDetails(id)
+    local request = C_Item and C_Item.RequestLoadItemDataByID
+    if type(request) ~= "function" then return end
+    local previous, now = requested[id], clock()
+    if previous and (previous.attempts >= 3 or now - previous.at < 30) then return end
+    requested[id] = {at=now, attempts=previous and previous.attempts + 1 or 1}
+    pcall(request, id)
+end
+function L.ItemMetadata(receipt)
+    viewScope()
+    local fallback = type(receipt) == "table" and read(receipt.quality)
+    local result = {quality=integer(fallback,0,8) and fallback or nil, slotLabel="Unknown"}
+    local link = type(receipt) == "table" and read(receipt.link)
+    if type(link) ~= "string" then return result end
+    if not observedLinks[link] then
+        -- Public callers cannot use this helper to import an item catalog.
+        -- Register only links that actually occur in personal run receipts.
+        for _, run in ipairs(R.List()) do
+            for _, actual in ipairs(run.loot or {}) do
+                if actual.link == link then observe(actual) end
+            end
+        end
+    end
+    local id = observedLinks[link]
+    if not id then return result end
+    local metadata = enrich(link)
+    for key, value in pairs(metadata) do result[key] = value end
+    result.slotLabel = slotLabel(result.equipLoc)
+    if not metadata.icon or metadata.itemLevel == nil or metadata.requiredLevel == nil or metadata.equipLoc == nil then requestDetails(id) end
+    return result
+end
+local function refreshItemDetails(id)
+    viewScope()
+    if not integer(id,1,ID) or not linksByID[id] then return end
+    -- A partial response can redraw an open view. Keep that redraw from
+    -- immediately issuing a retry; the next eligible read must wait again.
+    if requested[id] then requested[id].at = clock() end
+    local updated = false
+    for link in pairs(linksByID[id]) do
+        local _, enriched = enrich(link)
+        updated = updated or enriched
+    end
+    if updated then changed() end
+end
+local function matchesSlot(metadata, slot)
+    if not slot or slot == "ALL" then return true end
+    if slot == "UNKNOWN" then return metadata.equipLoc == nil end
+    if slot == "NONE" then return metadata.equipLoc == "" end
+    if slot == "EQUIPMENT" then return metadata.equipLoc ~= nil and metadata.equipLoc ~= "" end
+    return slotNames[slot] ~= nil and metadata.equipLoc == slot
+end
 local function validItem(key,value,localValue)
     if type(value)~="table" or type(key)~="string" or not integer(value.id,1,ID) or tostring(value.id)~=key
         or type(value.name)~="string" or #value.name==0 or #value.name>256 or type(value.link)~="string" or #value.link>1024
@@ -28,15 +175,13 @@ local function store(create)
 end
 local function info(link)
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-    if not get then return end
-    local ok, name, canonical, quality, _, _, _, _, _, _, texture = pcall(get, link)
+    if type(get) ~= "function" or type(link) ~= "string" or #link > 1024 then return end
+    local ok, name, _, quality, _, _, _, _, _, _, texture = pcall(get, link)
     name, quality = read(name), read(quality)
     local id=itemID(link)
     if ok and type(name) == "string" and #name>0 and #name<=256 and integer(quality,0,8) and integer(id,1,ID) then
-        canonical=read(canonical)
-        if type(canonical)~="string" or #canonical>1024 or itemID(canonical)~=id then canonical=link end
         texture=read(texture)
-        return {id=id, name=name, link=canonical, quality=quality,
+        return {id=id, name=name, link=link, quality=quality,
             icon=(type(texture)=="string" or type(texture)=="number") and texture or nil}
     end
 end
@@ -316,7 +461,8 @@ function L.EncounterLoot(encounter, link, recipient)
     if not source then source=R.Source(r,"enc:"..encounter,"encounter:"..encounter,"Encounter "..encounter,"encounter",false) end
     L.SourceSighting(r, source, link, type(recipient) == "string" and recipient or nil)
 end
-function L.Receipts(query, runID, minimumQuality, since)
+function L.Receipts(query, runID, minimumQuality, since, slot)
+    viewScope()
     local result = {}
     query = tostring(query or ""):lower()
     for _, r in ipairs(R.List()) do
@@ -327,7 +473,9 @@ function L.Receipts(query, runID, minimumQuality, since)
                     and (query == "" or receipt.name:lower():find(query,1,true) or receipt.recipient:lower():find(query,1,true)
                     or r.instance:lower():find(query,1,true) or tostring(receipt.itemID) == query
                     or (date and date("%Y-%m-%d %d %b %Y",receipt.at):lower():find(query,1,true))) then
-                    result[#result + 1] = {run=r,receipt=receipt}
+                    observe(receipt)
+                    local metadata = L.ItemMetadata(receipt)
+                    if matchesSlot(metadata, slot) then result[#result + 1] = {run=r,receipt=receipt,metadata=metadata} end
                 end
             end
         end
@@ -394,8 +542,14 @@ end
 function L.DeleteRun(id)
     for i=#pending,1,-1 do if pending[i].run == id then table.remove(pending,i) end end
     dirty[id] = nil
+    -- Deleted history must no longer authorize cache queries or late refreshes.
+    -- Remaining receipts can register themselves when the view next opens.
+    resetView()
 end
-function L.ScopeChanged() recentSources, recentReceipts = {}, {} end
+function L.ScopeChanged()
+    recentSources, recentReceipts = {}, {}
+    resetView()
+end
 function L.Flush()
     L.ResolvePending()
     for id, r in pairs(dirty) do L.Publish(r); dirty[id] = nil end
@@ -404,11 +558,15 @@ function L.Flush()
     for i=#recentReceipts,1,-1 do if at-recentReceipts[i].receipt.at > 15 then table.remove(recentReceipts,i) end end
 end
 function L.Event(event,...)
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+        local id = read((...))
+        if integer(id,1,ID) then L.ResolvePending(id); refreshItemDetails(id) end
+        return
+    end
     if not D.StorageWritable() then return end
     if event == "CHAT_MSG_LOOT" then L.Receive(select(1,...),select(11,...))
     elseif event == "LOOT_READY" or event == "LOOT_OPENED" then L.ReadWindow()
     elseif event == "ENCOUNTER_LOOT_RECEIVED" then L.EncounterLoot(select(1,...),select(3,...),select(5,...))
-    elseif event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then L.ResolvePending(read((...)))
     elseif event == "PLAYER_LOGOUT" then L.SavePending() end
 end
 local frame, elapsed = CreateFrame("Frame"), 0

@@ -82,7 +82,7 @@ Runs survive reloads, member replacements, and short trips outside. New parties,
 
 Automatic completion requires every boss on a supported required-encounter checklist to have been observed defeated during that run. The initial verified layouts are Ragefire Chasm, the Deadmines, the Stockade, and single-encounter Onyxia's Lair. IDs must resolve against the current client's journal. The multi-boss checklists currently require an English client and normal difficulty. Other layouts, unresolved journal data, and unobserved kills remain **Completion unconfirmed**. **Mark completed** is reversible and clearly labeled as manual.
 
-**Loot history** records actual uncommon (green) or better item receipts for you and observed party or raid players, including nonguild players. Search by item, recipient, instance, item ID, or date; use rarity and date filters. Each receipt retains quantity and time. An item seen in a loot window is evidence of a discovery, but is not itself evidence that a player received it. Rolls and winner announcements do not create duplicate receipts.
+**Loot history** records actual uncommon (green) or better item receipts for you and observed party or raid players, including nonguild players. Search by item, recipient, instance, item ID, or date; combine rarity, date, and equipment slot filters. Each receipt shows its icon, rarity-coloured name, quantity, recipient, and time, with separate item level and required equip level. Choose a specific slot, all equipment, non-equipment, or unknown slots. Missing item details show **Unknown** until the game's cache supplies them; only recorded items are requested. An item seen in a loot window is evidence of a discovery, but is not itself evidence that a player received it. Rolls and winner announcements do not create duplicate receipts.
 
 Item details that are unavailable initially are resolved when the game supplies them. Unresolved receipts stay associated with their original run. Boss/source attribution requires direct evidence; an item is never assigned to the most recently defeated boss by guesswork.
 
@@ -136,7 +136,7 @@ Starting with 1.2.1, opening an incompatible saved-data version puts the ledger 
 
 ## Development and packaging
 
-Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
+Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, `lua tests/loot_metadata.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
 
 Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.
 

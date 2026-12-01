@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.2 — 2026-12-01
+
+- Loot history now shows item icons and rarity-coloured item names, with separate item level, required equip level, and equipment slot details.
+- Added a slot filter that works alongside recipient/item search, rarity, date, and run filters. Equipment, non-equipment, and unknown slots are distinguished.
+- Fill missing item details from the game's cache using the recorded item link, and refresh when requested item data arrives. Unavailable values remain Unknown; no full item database is imported and loot totals are unchanged.
+- Keep selection visible without replacing rarity colours, and reset row styling when switching pages or history views.
+
+Validation: all runtime Lua files compile under Lua 5.1; 17 regression/integration suites passed (3,896 checks), including delayed item data, equipment filters, and complete addon UI smoke coverage. Live in-game rendering remains to be checked.
+
 ## 1.5.1 — 2026-12-01
 
 - Discover the guild channel code from public guild notes of characters whose surname is exactly **Member**, in any guild, including offline members in the loaded roster.

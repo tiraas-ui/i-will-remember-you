@@ -1,13 +1,42 @@
 local _, A = ...
 local UI, R, L, D = A.UI, A.Runs, A.Loot, A.Data
-local root, search, count, detail, empty, prev, nextPage, memberPick, modePick, scopePick, outcomePick, datePick, qualityPick
+local root, search, count, detail, empty, prev, nextPage, memberPick, modePick, scopePick, outcomePick, datePick, qualityPick, slotPick
 local rows, actions = {}, {}
 local tab, pageIndex, selected, filterRun, shared, mode, outcome = "runs", 1, nil, nil, true, "run", "All runs"
-local dateRange, minimumQuality, PAGE = "All dates", 2, 5
+local dateRange, minimumQuality, slot, PAGE = "All dates", 2, "ALL", 5
 local matches, member, confirming = {}, nil, nil
 local refresh
 local function plain(s) return tostring(s or ""):gsub("|","||") end
 local function when(at) return date and date("%d %b %Y %H:%M",at) or tostring(at) end
+local qualityColors={
+    [0]={.62,.62,.62},[1]={1,1,1},[2]={.12,1,0},[3]={0,.44,.87},[4]={.64,.21,.93},
+    [5]={1,.5,0},[6]={.9,.8,.5},[7]={0,.8,1},[8]={0,.8,1},
+}
+local function readable(value) return not (issecretvalue and issecretvalue(value)) end
+local function colorComponent(value) return readable(value) and type(value)=="number" and value>=0 and value<=1 end
+local function qualityColor(quality)
+    if not readable(quality) or type(quality)~="number" then return UI.Color("ink") end
+    if type(GetItemQualityColor)=="function" then
+        local ok,r,g,b=pcall(GetItemQualityColor,quality)
+        if ok and colorComponent(r) and colorComponent(g) and colorComponent(b) then return r,g,b end
+    end
+    local color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    if type(color)=="table" and colorComponent(color.r) and colorComponent(color.g) and colorComponent(color.b) then
+        return color.r,color.g,color.b
+    end
+    color=qualityColors[quality]
+    if color then return unpack(color) end
+    return UI.Color("ink")
+end
+local function levelText(metadata)
+    local item=metadata.itemLevel~=nil and tostring(metadata.itemLevel) or "Unknown"
+    local required=metadata.requiredLevel==0 and "No level requirement"
+        or ("Required level "..(metadata.requiredLevel~=nil and tostring(metadata.requiredLevel) or "Unknown"))
+    return "Item level "..item.."  ·  "..required.."  ·  "..plain(metadata.slotLabel or "Unknown slot")
+end
+local function anchorText(text,row,x,y,width,height)
+    text:ClearAllPoints();text:SetPoint("TOPLEFT",row,"TOPLEFT",x,-y);text:SetSize(width,height)
+end
 local function since()
     local days=({["Last 7 days"]=7,["Last 30 days"]=30,["Last 90 days"]=90})[dateRange]
     return days and ((GetServerTime and GetServerTime() or time())-days*86400) or nil
@@ -60,11 +89,18 @@ local function setTab(value)
 end
 local function buttonState(button,on) if on then button:Enable() else button:Disable() end end
 local function render()
-    local maximum=math.max(1,math.ceil(#matches/PAGE))
+    local perPage=tab=="loot" and 4 or PAGE
+    local maximum=math.max(1,math.ceil(#matches/perPage))
     pageIndex=math.max(1,math.min(pageIndex,maximum))
     for i,row in ipairs(rows) do
-        local entry=matches[(pageIndex-1)*PAGE+i]
+        local entry=i<=perPage and matches[(pageIndex-1)*perPage+i] or nil
         row.entry=entry
+        local height=tab=="loot" and 51 or 41
+        row:ClearAllPoints();row:SetPoint("TOPLEFT",row:GetParent(),"TOPLEFT",2,-(2+(i-1)*(height+2)));row:SetSize(642,height)
+        row.icon:SetTexture(nil);row.icon:Hide();row.meta:SetText("");row.meta:Hide();row.selection:Hide()
+        anchorText(row.title,row,9,4,620,18)
+        anchorText(row.sub,row,9,23,620,14)
+        row.title:SetTextColor(UI.Color(entry==selected and "gold" or "ink"))
         if entry then
             row:Show()
             if tab=="runs" then
@@ -72,23 +108,29 @@ local function render()
                 row.sub:SetText(when(entry.startedAt).."  ·  "..#members(entry).." players  ·  "..math.floor((entry.seconds or 0)/60).." min")
             elseif tab=="loot" then
                 local r=entry.receipt
-                row.title:SetText(plain(r.name).." ×"..r.quantity.."  ·  "..plain(r.recipient))
-                row.sub:SetText(plain(entry.run.instance).."  ·  "..when(r.at))
+                local metadata=entry.metadata or {}
+                row.icon:SetTexture(metadata.icon or "Interface\\Icons\\INV_Misc_QuestionMark");row.icon:Show()
+                anchorText(row.title,row,51,3,579,17)
+                anchorText(row.sub,row,51,20,579,13)
+                row.title:SetText(plain(r.name).." ×"..r.quantity)
+                row.title:SetTextColor(qualityColor(metadata.quality or r.quality))
+                row.sub:SetText(plain(r.recipient).."  ·  "..plain(entry.run.instance).."  ·  "..when(r.at))
+                row.meta:SetText(levelText(metadata));row.meta:Show()
+                if entry==selected then row.selection:Show() end
             else
                 row.title:SetText(plain(entry.item.name).."  ·  "..string.format("%.1f%%",entry.percent).."  ("..entry.seen.."/"..entry.total..")")
                 row.sub:SetText(plain(entry.source).."  ·  "..plain(difficulty(entry.difficultyID)).."  ·  "..
                     (mode=="run" and "runs" or "kills").."  ·  "..entry.gaps.." with gaps")
             end
-            row.title:SetTextColor(UI.Color(entry==selected and "gold" or "ink"))
         else row:Hide() end
     end
     empty:SetText(tab=="runs" and "No runs match. Enter a dungeon or raid to start recording." or
         (tab=="loot" and "No green-or-better loot receipts match." or "No observed items match this view yet."))
     if #matches==0 then empty:Show() else empty:Hide() end
-    count:SetText(#matches==0 and "0 results" or ((pageIndex-1)*PAGE+1).."–"..math.min(pageIndex*PAGE,#matches).." of "..#matches)
+    count:SetText(#matches==0 and "0 results" or ((pageIndex-1)*perPage+1).."–"..math.min(pageIndex*perPage,#matches).." of "..#matches)
     buttonState(prev,pageIndex>1); buttonState(nextPage,pageIndex<maximum)
     for _,button in pairs(actions) do button:Hide() end
-    memberPick:Hide(); modePick:Hide(); scopePick:Hide(); outcomePick:Hide(); qualityPick:Hide()
+    memberPick:Hide(); modePick:Hide(); scopePick:Hide(); outcomePick:Hide(); qualityPick:Hide(); slotPick:Hide()
     datePick:SetValue(dateRange)
     if tab=="runs" then
         outcomePick:Show()
@@ -106,7 +148,7 @@ local function render()
             if member then actions.report:Show() end
         end
     elseif tab=="loot" then
-        qualityPick:Show()
+        qualityPick:Show(); slotPick:Show()
         actions.all:Show()
         detail:SetText("Actual item receipts for you and observed party/raid players. Green and higher; hover for item details.\n"..
             (filterRun and "Showing one run. Use All loot to remove the run filter." or "Recipient names stay in your personal history."))
@@ -129,7 +171,7 @@ refresh=function()
             if (not since() or r.startedAt>=since()) and
                 (outcome=="All runs" or (outcome=="Completed" and complete) or (outcome=="Unconfirmed" and not complete)) then matches[#matches+1]=r end
         end
-    elseif tab=="loot" then matches=L.Receipts(query,filterRun,minimumQuality,since())
+    elseif tab=="loot" then matches=L.Receipts(query,filterRun,minimumQuality,since(),slot)
     else matches=L.Items(query,shared,mode,{since=since(),minimumQuality=minimumQuality,outcome=outcome}) end
     if selected then
         local found=false
@@ -156,6 +198,10 @@ local function build(page)
     qualityPick=UI.Pick(root,214,76,206,26,function() return {"Green and higher","Blue and higher","Epic and higher"} end,
         function(value) minimumQuality=({["Green and higher"]=2,["Blue and higher"]=3,["Epic and higher"]=4})[value]; qualityPick:SetValue(value); pageIndex=1; refresh() end)
     qualityPick:SetValue("Green and higher")
+    slotPick=UI.Pick(root,428,76,218,26,function() return L.SlotChoices() end,function(value)
+        slot=value.value;slotPick:SetValue(value.label);pageIndex=1;selected=nil;refresh()
+    end,function(value) return value.label end)
+    slotPick:SetValue("All slots")
     local panel=UI.Panel(root,0,112,646,218,"panel")
     for i=1,PAGE do
         local row=UI.Button(panel,"",2,2+(i-1)*43,642,41,function(self)
@@ -164,6 +210,12 @@ local function build(page)
         end)
         row.title=UI.Text(row,"",12,"ink",9,4,620,18)
         row.sub=UI.Text(row,"",10,"muted",9,23,620,14)
+        row.meta=UI.Text(row,"",10,"dim",51,35,579,13)
+        row.icon=row:CreateTexture(nil,"ARTWORK")
+        row.icon:SetPoint("TOPLEFT",row,"TOPLEFT",9,-8);row.icon:SetSize(34,34);row.icon:Hide()
+        row.selection=row:CreateTexture(nil,"OVERLAY")
+        row.selection:SetPoint("TOPLEFT",row,"TOPLEFT",0,-1);row.selection:SetSize(3,49)
+        row.selection:SetColorTexture(UI.Color("gold"));row.selection:Hide()
         row:HookScript("OnEnter",tooltip)
         row:HookScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         rows[i]=row
