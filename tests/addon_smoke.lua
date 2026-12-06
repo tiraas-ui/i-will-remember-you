@@ -130,7 +130,7 @@ local function world(saved,options)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.1" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.2" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -178,7 +178,7 @@ local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.6.1" and w.ns.Version=="1.6.1" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
+check(w.tocVersion=="1.6.2" and w.ns.Version=="1.6.2" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)

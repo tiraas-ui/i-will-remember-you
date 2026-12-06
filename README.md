@@ -124,6 +124,8 @@ Recipe details also show each crafter's **cooldown snapshot** when their game cl
 
 The addon stores a copy on each participating installation. It discovers peers over guild addon messages and transfers ledger entries through addon whispers. A member who missed a report or reconciliation can receive it later from an online guildmate who has a copy, even if the original reporter is offline. Reporter attribution on relayed entries relies on those members' saved copies. Keep a character online long enough to complete the first sync of a large ledger.
 
+Sync stops using a peer when the roster marks them offline, removes their name, or the game reports that the whisper target is offline. Queued messages for that session are discarded; a fresh authenticated guild presence message allows the peer to reconnect. Names retained in reports, stats, and history do not by themselves trigger whispers.
+
 Version 1.4.0 adds run and loot history, observed item frequencies, roster levels and charts, and guild recipes. It continues syncing raid availability with 1.3.x and ledger reports with 1.2.0 and later. Recipe and loot-statistics sharing requires 1.4.0 or later. Guildmates on 1.1.x should update to resume syncing. Stored entries, categories, and invite codes carry forward. Reports and categories created before 1.2.0 appear under **Negative**.
 
 Regular guild chat and Discord receive no report text. Members who receive a report have their own copy of it. The ledger records what guildmates report and leaves each player's Blizzard ignore list under their own control.
@@ -131,6 +133,8 @@ Regular guild chat and Discord receive no report text. Members who receive a rep
 ## Versions and saved data
 
 The ledger sidebar shows the installed addon version. Type `/iwry version` for the version and channel status. When a guildmate on the same invite advertises a newer release, the channel status shows the available version.
+
+There is currently no persistent debug log. When reporting a sync problem, include the version and status from `/iwry version`, the exact error, and whether it happened around a logout, rename, or roster change.
 
 The addon release number and saved-data version are independent. Compatible releases keep the saved-data envelope at `version = 1`. A future release can add optional fields or new event kinds. It must keep the names, types, and meaning of existing fields and leave the original events in place. If a feature needs a different representation, store it separately and continue writing the original fields for older readers. Older readers can then show what they understand and preserve the rest for a later upgrade.
 
@@ -144,7 +148,7 @@ Starting with 1.2.1, opening an incompatible saved-data version puts the ledger 
 
 ## Development and packaging
 
-Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, `lua tests/loot_metadata.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
+Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/sync_peer_lifecycle.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, `lua tests/loot_metadata.lua .`, `lua tests/guildy_stats.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
 
 Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.
 

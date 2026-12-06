@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.2 — 2026-12-06
+
+- Stop syncing to guildmates once the roster marks them offline or removes their old name, including after a rename. Historical reports, stats, and saved data remain intact.
+- When the game reports an offline whisper target, discard that peer's queued messages and pending sync instead of retrying each packet. Other guildmates can continue syncing; fresh authenticated presence allows the unavailable peer to reconnect.
+- Refresh reply addresses from authenticated presence and clear messages belonging to replaced sessions. These changes address repeated offline-player errors caused by stale sync peers; they do not suppress game chat errors.
+- Document `/iwry version` as the available sync-status check; the addon has no persistent debug log.
+
+Validation: Lua 5.1 compilation and all eight release suites passed (970 checks), including 46 peer-lifecycle checks covering offline targets, roster removal, renaming, queued retries, unaffected peers, and reconnection. Existing authentication, shared sync, and storage regressions also passed. Live server behavior still needs an in-game check.
+
 ## 1.6.1 — 2026-12-05
 
 - Integrated **Guildy Stats** into the main I Will Remember You window as a regular sidebar section, using the shared header, selected-tab styling, and close controls.

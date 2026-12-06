@@ -11,6 +11,7 @@ local OLD_PREFIX = "IWRY1"
 local HELLO_PERIOD, PEER_LIFETIME = 50, 165
 local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
 local register = (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) or RegisterAddonMessagePrefix
+local TARGET_OFFLINE = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.TargetOffline or 12
 local bits = bit or bit32
 local floor, byte, char, format = math.floor, string.byte, string.char, string.format
 local MOD = 4294967296
@@ -444,6 +445,8 @@ local function transmit(message,distribution,target)
         return false
     end
     if ok and (result==nil or result==true or result==0) then return true end
+    -- An unavailable recipient is not a rate limit or a global failure.
+    if ok and result==TARGET_OFFLINE and distribution=="WHISPER" then return false,"offline" end
     local now=GetTime()
     if ok and result==3 then
         sendAfter=now+2
@@ -462,7 +465,20 @@ end
 local function whisperProof(from,fromNonce,to,toNonce)
     return sign(table.concat({"whisper",wireGuild,from:lower(),fromNonce,to:lower(),toNonce},"\t"))
 end
+local function available(peer)
+    return GetTime()-peer.last<=PEER_LIFETIME and D.IsGuildMember(peer.name)
+        and D.GuildMemberOnline(peer.name)~=false
+end
+local function retire(peer)
+    local key=peer.name:lower()
+    if peers[key]==peer then peers[key]=nil end
+    if pull and pull.peer==peer then pull=nil end
+    for i=#queue,1,-1 do
+        if queue[i].peer==peer then table.remove(queue,i) end
+    end
+end
 local function whisper(peer,op,body)
+    if peers[peer.name:lower()]~=peer or not available(peer) then retire(peer) return false end
     if #queue>=120 then return false end
     local message=op.."/"..peer.outbound.."/"..body
     local pending=0
@@ -478,8 +494,7 @@ end
 function S:FeaturePeers()
     local result={}
     for _,peer in pairs(peers) do
-        if peer.version and not newer("1.4.0",peer.version) and GetTime()-peer.last<=PEER_LIFETIME
-            and D.IsGuildMember(peer.name) then result[#result+1]=peer end
+        if peer.version and not newer("1.4.0",peer.version) and available(peer) then result[#result+1]=peer end
     end
     table.sort(result,function(a,b) return a.name:lower()<b.name:lower() end)
     return result
@@ -504,7 +519,7 @@ local function presence(name,sender,message)
     oldPeers[name:lower()]=nil
     local p=peers[name:lower()]
     if not p or session~=p.nonce then
-        if pull and pull.peer==p then pull=nil end
+        if p then retire(p) end
         -- WoW may append a realm to a Forever surname in an event. Compare
         -- canonical identity, but keep the exact sender address for replies.
         p={name=name,address=sender,nonce=session,
@@ -512,7 +527,7 @@ local function presence(name,sender,message)
         peers[name:lower()]=p
         advertiseSoon()
     end
-    p.digest,p.last=digest,GetTime()
+    p.address,p.digest,p.last=sender,digest,GetTime()
 end
 local function oldPresence(name,message)
     local version,session,digest,mac=message:match("^(H2?)/(%x+)/(%x+)/(%x+)$")
@@ -679,9 +694,8 @@ end
 local function nextPull(now)
     local selected,selectedExtra
     for key,peer in pairs(peers) do
-        if now-peer.last>PEER_LIFETIME or not D.IsGuildMember(peer.name) then
-            peers[key]=nil
-            if pull and pull.peer==peer then pull=nil end
+        if not available(peer) then
+            retire(peer)
         elseif not pull and now>=(peer.retry or 0) then
             local digest=inventory()
             local changed=peer.digest~=digest and peer.digest~=peer.done
@@ -746,13 +760,19 @@ local function tick()
     local item=queue[1]
     if not item then return end
     local peer=item.peer
-    if peers[peer.name:lower()]~=peer or not D.IsGuildMember(peer.name) then
-        table.remove(queue,1)
-    elseif transmit(item.message,"WHISPER",peer.address) then
-        table.remove(queue,1)
+    if peers[peer.name:lower()]~=peer or not available(peer) then
+        retire(peer)
     else
-        item.failures=(item.failures or 0)+1
-        if item.failures>=3 then table.remove(queue,1) end
+        local sent,reason=transmit(item.message,"WHISPER",peer.address)
+        if sent then
+            table.remove(queue,1)
+        elseif reason=="offline" then
+            -- Require fresh signed presence before trying this character again.
+            retire(peer)
+        else
+            item.failures=(item.failures or 0)+1
+            if item.failures>=3 then table.remove(queue,1) end
+        end
     end
 end
 function S:Status()
@@ -764,14 +784,14 @@ function S:Status()
     if pull then return "Syncing with "..pull.peer.name end
     local count,oldCount,latest=0,0,nil
     for _,peer in pairs(peers) do
-        if GetTime()-peer.last<=PEER_LIFETIME and D.IsGuildMember(peer.name) then
+        if available(peer) then
             count=count+1
             if peer.version and newer(peer.version,latest or A.Version) then latest=peer.version end
         end
     end
     if latest then return "Guildmate has IWRY "..latest end
     for key,peer in pairs(oldPeers) do
-        if GetTime()-peer.last>PEER_LIFETIME or not D.IsGuildMember(peer.name) then
+        if not available(peer) then
             oldPeers[key]=nil
         elseif not peers[key] then
             oldCount=oldCount+1

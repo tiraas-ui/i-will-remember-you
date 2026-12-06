@@ -38,6 +38,7 @@ jobs:
           set -euo pipefail
           lua5.1 -e 'for f in io.lines("IWillRememberYou.toc") do f=f:gsub("\r$", ""); if f:match("%.lua$") then assert(loadfile(f)) end end'
           lua5.1 tests/report_metadata.lua .
+          lua5.1 tests/sync_peer_lifecycle.lua .
           lua5.1 tests/report_identity.lua
           lua5.1 tests/guild_channel_note.lua .
           lua5.1 tests/loot_metadata.lua .

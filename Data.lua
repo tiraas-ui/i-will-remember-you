@@ -14,7 +14,7 @@ end
 
 local interface = GetBuildInfo and select(4, GetBuildInfo())
 local forever = tonumber(interface) and tonumber(interface) >= 16000 and tonumber(interface) < 20000
-local db, rosterGuild, roster, indexed, view
+local db, rosterGuild, roster, rosterOnline, indexed, view
 local initialized, boundRoot, boundVersion, readOnlyReason
 local unsupported = "Saved data has an unsupported format. Changes are disabled."
 
@@ -472,23 +472,26 @@ local function memberName(raw)
     local name, key = D.FullName(raw), D.GuildKey()
     if not name or not key then return nil end
     local player = D.Player()
-    if D.SameName(name, player) then return player end
+    if D.SameName(name, player) then return player, true end
     if key ~= rosterGuild or not roster then
-        rosterGuild, roster = key, {}
+        rosterGuild, roster, rosterOnline = key, {}, {}
         local count = GetNumGuildMembers and GetNumGuildMembers()
         if readable(count) and type(count) == "number" and GetGuildRosterInfo then
             for i = 1, count do
-                local entry = GetGuildRosterInfo(i)
+                local entry, _, _, _, _, _, _, _, online = GetGuildRosterInfo(i)
                 local full = D.FullName(entry)
-                if full then roster[full:lower()] = full end
+                if full then
+                    roster[full:lower()] = full
+                    if readable(online) and type(online) == "boolean" then rosterOnline[full:lower()] = online end
+                end
             end
         end
     end
     local match = roster[name:lower()]
-    if match then return match end
+    if match then return match, rosterOnline[match:lower()] end
     if strcmputf8i and name:find("[\128-\255]") then
         for _, full in pairs(roster) do
-            if strcmputf8i(name, full) == 0 then return full end
+            if strcmputf8i(name, full) == 0 then return full, rosterOnline[full:lower()] end
         end
     end
 end
@@ -497,8 +500,16 @@ function D.IsGuildMember(raw)
     return memberName(raw) ~= nil
 end
 
+-- Membership remains valid while offline; transport additionally needs the
+-- latest roster presence. A missing online field is unknown, not offline.
+function D.GuildMemberOnline(raw)
+    local name, online = memberName(raw)
+    if not name then return false end
+    return online
+end
+
 function D.RosterChanged()
-    rosterGuild, roster = nil, nil
+    rosterGuild, roster, rosterOnline = nil, nil, nil
     if A.Availability then A.Availability.RosterChanged() end
 end
 
