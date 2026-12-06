@@ -130,7 +130,7 @@ local function world(saved,options)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.2" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.3" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -170,7 +170,7 @@ local function world(saved,options)
     w:Event("ADDON_LOADED","IWillRememberYou")
     w:Event("PLAYER_LOGIN")
     w:Event("PLAYER_ENTERING_WORLD")
-    w:Tick(1)
+    w:Tick(2.1) -- Initial world entry must finish the transport's settle window.
     return w
 end
 local pages={"ledger","report","raid","history","professions","stats","guild"}
@@ -178,7 +178,7 @@ local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.6.2" and w.ns.Version=="1.6.2" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
+check(w.tocVersion=="1.6.3" and w.ns.Version=="1.6.3" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -563,7 +563,9 @@ changedGuild:Event("PLAYER_GUILD_UPDATE","player");changedGuild:Event("PLAYER_EN
 check(not changedGuild.ns.Data.Channel(),"Guild change cannot autojoin from the previous guild's cached roster")
 changedGuild.publicNotes[2]=manualCode
 changedGuild:Event("GUILD_ROSTER_UPDATE");changedGuild:Tick(.2)
-check(changedGuild.ns.Data.Channel()==manualCode,"Fresh roster event enables discovery for the new guild")
+check(not changedGuild.ns.Data.Channel(),"Fresh roster discovery waits for world entry to settle")
+changedGuild:Tick(2)
+check(changedGuild.ns.Data.Channel()==manualCode,"Fresh roster event enables discovery for the settled new guild")
 
 local futureNoteSave={version=99,guilds={}}
 local readonlyNotes=world(futureNoteSave,noteRoster)
@@ -747,5 +749,111 @@ do
     check(stats:Click("X") and not window:IsShown() and #visibleRows()==0, "Main close button hides Stats with the rest of the window")
     stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
     check(window:IsShown() and #visibleRows()==1 and statsTab.bar:IsShown(), "Stats command reopens the same main window and selected section")
+end
+-- Use engine-style world events and frame ticks: transient zoning identity
+-- must not discard the warm transport/shared inventories or restart collectors.
+do
+    local zone=world()
+    check(zone.ns.Data.Join("0102030405060708"),"Zone fixture joins a channel")
+    zone:Tick(.3)
+    local calls={}
+    local function count(module,key,label)
+        local fn=module[key]
+        module[key]=function(...) calls[label]=(calls[label] or 0)+1;return fn(...) end
+    end
+    count(zone.ns.Sync,"Reset","sync")
+    count(zone.ns.Shared,"Reset","shared")
+    count(zone.ns.Professions,"ScopeChanged","professions")
+    count(zone.ns.Runs,"ScopeChanged","runs")
+    count(zone.ns.GuildChannelNote,"TryJoin","discovery")
+    count(zone.ns.UI,"Refresh","refresh")
+    local core
+    for _,f in ipairs(zone.frames) do if f.events.PLAYER_LEVEL_UP then core=f end end
+    check(core~=nil and zone.ns.Sync:WorldReady(),"Zone fixture starts settled")
+    local guildInfo=zone.env.GetGuildInfo
+    zone.env.GetGuildInfo=function(...) if not zone.guildMissing then return guildInfo(...) end end
+    zone.env.C_GuildInfo.GuildRoster=function()
+        calls.roster=(calls.roster or 0)+1
+        zone.env.C_Timer.After(0,function() zone:Event("GUILD_ROSTER_UPDATE") end)
+    end
+    local function noResets(message)
+        check((calls.sync or 0)==0 and (calls.shared or 0)==0
+            and (calls.professions or 0)==0 and (calls.runs or 0)==0,message)
+    end
+
+    -- A refresh queued immediately before the loading screen must wait too.
+    zone.ns.Changed(false)
+    zone:Event("PLAYER_LEAVING_WORLD")
+    zone.guildMissing=true
+    zone:Tick(.3)
+    check(not zone.ns.Sync:WorldReady(),"Leaving the world pauses transport immediately")
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    for _=1,100 do
+        zone:Event("GUILD_ROSTER_UPDATE")
+        zone:Event("PLAYER_GUILD_UPDATE","player")
+    end
+    zone:Tick(3)
+    check(not zone.ns.Sync:WorldReady(),"Missing guild identity stays paused after two seconds")
+    noResets("Loading-screen roster storms preserve transport and collector scopes")
+    check((calls.discovery or 0)==0 and (calls.refresh or 0)==0 and (calls.roster or 0)==0,
+        "Discovery, refresh and roster requests wait for settled identity")
+    check(core:GetScript("OnUpdate")~=nil and #zone.timers==0,"Loading uses one pending frame poll, not repeated timers")
+    zone.guildMissing=false
+    zone:Tick(.6) -- Recovery must not require another guild event.
+    check(zone.ns.Sync:WorldReady(),"Restored guild identity resumes without another event")
+    noResets("Returning to the same guild/channel keeps warm inventories")
+    check(calls.roster==1 and (calls.discovery or 0)>0,"Deferred work requests one fresh roster and discovers after recovery")
+    check(core:GetScript("OnUpdate")==nil and #zone.timers==0,"Settled scope work stops its poll and drains timers")
+
+    calls={}
+    local name=zone.name
+    zone:Event("PLAYER_LEAVING_WORLD")
+    zone.name=nil
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    zone:Tick(3)
+    check(not zone.ns.Sync:WorldReady(),"Missing player identity pauses a stable guild")
+    noResets("Missing player information does not reset the guild scope")
+    zone.name=name
+    zone:Tick(.6)
+    noResets("Restoring the same player preserves the shared inventory")
+
+    calls={}
+    zone:Event("PLAYER_LEAVING_WORLD")
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    zone:Tick(1.5)
+    for _=1,50 do zone:Event("GUILD_ROSTER_UPDATE") end
+    zone:Tick(.8)
+    check(zone.ns.Sync:WorldReady() and core:GetScript("OnUpdate")==nil,
+        "Roster events during settling do not extend the two-second deadline")
+    noResets("An ordinary hearth or zone transition causes no scope reset")
+
+    calls={}
+    zone:Event("PLAYER_LEAVING_WORLD")
+    zone.guild="Replacement Guild"
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    zone:Tick(1.5)
+    noResets("A genuine guild change waits for world entry to settle")
+    zone:Tick(.8)
+    check(calls.sync==1 and calls.shared==1 and calls.professions==1 and calls.runs==1,
+        "A settled genuine guild change resets each scope once")
+
+    -- Explicit user changes remain authoritative even while automatic
+    -- discovery is deferred, and are not replayed when the world resumes.
+    zone:Event("PLAYER_LEAVING_WORLD")
+    check(zone.ns.Data.Join("1111222233334444"),"Explicit Join remains available while zoning")
+    check(calls.sync==2 and calls.shared==2,"Explicit Join resets its selected channel immediately")
+    check(zone.ns.Data.Leave(),"Explicit Leave remains available while zoning")
+    check(calls.sync==3 and calls.shared==3,"Explicit Leave resets its selected channel immediately")
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    zone:Tick(2.5)
+    check(calls.sync==3 and calls.shared==3,"Resuming cannot duplicate explicit channel changes")
+
+    zone:Event("PLAYER_LEAVING_WORLD")
+    zone.guild=nil
+    zone:Event("PLAYER_ENTERING_WORLD",false,false)
+    zone:Tick(2.5)
+    check(zone.ns.Sync:WorldReady() and core:GetScript("OnUpdate")==nil,
+        "A confirmed guild departure settles without an endless pending poll")
+    check(calls.sync==4 and calls.shared==4,"Confirmed guild departure clears the old scope once")
 end
 print(checks.." complete addon smoke checks passed")

@@ -126,6 +126,8 @@ The addon stores a copy on each participating installation. It discovers peers o
 
 Sync stops using a peer when the roster marks them offline, removes their name, or the game reports that the whisper target is offline. Queued messages for that session are discarded; a fresh authenticated guild presence message allows the peer to reconnect. Names retained in reports, stats, and history do not by themselves trigger whispers.
 
+Sharing pauses during zone transitions and resumes after player and guild information settles. Large saved inventories prepare gradually in the background. Changing zones within the same guild channel keeps the existing cache, and group members only ask the elected run coordinator for a shared run identity.
+
 Version 1.4.0 adds run and loot history, observed item frequencies, roster levels and charts, and guild recipes. It continues syncing raid availability with 1.3.x and ledger reports with 1.2.0 and later. Recipe and loot-statistics sharing requires 1.4.0 or later. Guildmates on 1.1.x should update to resume syncing. Stored entries, categories, and invite codes carry forward. Reports and categories created before 1.2.0 appear under **Negative**.
 
 Regular guild chat and Discord receive no report text. Members who receive a report have their own copy of it. The ledger records what guildmates report and leaves each player's Blizzard ignore list under their own control.
@@ -148,7 +150,7 @@ Starting with 1.2.1, opening an incompatible saved-data version puts the ledger 
 
 ## Development and packaging
 
-Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run `lua tests/report_metadata.lua .`, `lua tests/sync_peer_lifecycle.lua .`, `lua tests/report_identity.lua`, `lua tests/recipe_cooldowns.lua .`, `lua tests/guild_channel_note.lua .`, `lua tests/loot_metadata.lua .`, `lua tests/guildy_stats.lua .`, and `lua tests/addon_smoke.lua .`. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
+Use Lua 5.1 or LuaJIT for the tests in `tests`. From the repository root, run each `tests/*.lua` file with the addon directory `.` as its argument. The release workflow lists all required suites, including inventory work budgets, run coordination, item-event retries, and zone-transition smoke checks. The metadata test optionally accepts an older addon directory as its second argument to test an actual relay implementation.
 
 Run `powershell -File tools/Package.ps1` to create the versioned addon ZIP in `dist`. The packager includes only the TOC, its runtime Lua files, the three required textures, and this README, then verifies every archive entry against the source. Attach the ZIP to the matching GitHub Release.
 

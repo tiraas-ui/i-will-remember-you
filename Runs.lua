@@ -211,7 +211,11 @@ function R.HasMember(r, name)
     for _, m in pairs(r.members or {}) do if type(m) == "table" and D.SameName(m.name, name) then return true, m.name end end
     return false
 end
+local function worldReady()
+    return not (A.Sync and A.Sync.WorldReady) or A.Sync:WorldReady()
+end
 local function coordinate(r)
+    if not worldReady() then return end
     local S = A.Shared
     if not S or not S.GroupPeers or not S.SendControl or not r.partyGUID or not D.Channel() then return end
     local peers = S.GroupPeers()
@@ -274,7 +278,7 @@ function R.Capture()
     active.partyGUID = active.partyGUID or party
     captureMembers(active, at)
     updateCompletion(active)
-    if not active.coordinatedAt or at - active.coordinatedAt >= 30 then
+    if worldReady() and (not active.coordinatedAt or at - active.coordinatedAt >= 30) then
         active.coordinatedAt = at; coordinate(active)
     end
     notifyLoot(active)
@@ -368,8 +372,13 @@ if A.Shared and A.Shared.OnControl then A.Shared.OnControl("run", function(peer,
     local r, S = R.Current(), A.Shared
     if not r or type(body) ~= "table" or not r.partyGUID or body.party ~= r.partyGUID
         or body.map ~= r.mapID or body.difficulty ~= r.difficultyID or r.scope ~= scopeKey() then return end
-    if body.op == "hello" then coordinate(r) return end
     local peers = S.GroupPeers()
+    if body.op == "hello" then
+        -- A hello asks the elected coordinator for its offer. Other members
+        -- must not answer with another hello or two followers echo forever.
+        if peers[1] and D.SameName(peers[1], D.Player()) then coordinate(r) end
+        return
+    end
     if body.op ~= "offer" or not peers[1] or not D.SameName(peer, peers[1])
         or type(body.id) ~= "string" or not body.id:match("^%x+$") or #body.id ~= 24
         or not integer(body.started,1,EPOCH) or body.started>now()+10 then return end

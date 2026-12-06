@@ -3,6 +3,8 @@ local D, S = A.Data, {}
 A.Shared = S
 local specs, catalogs, controls = {}, {}, {}
 local recordCache = {}
+local generations, builders, buildQueue = {}, {}, {}
+local buildCursor = 1
 local remote, outbox, partial, delivered = {}, {}, {}, {}
 local pull, lastScope, serial, announceAt = nil, nil, 0, 0
 local MAX_BYTES, MAX_NODES, CHUNK = 65536, 12000, 150
@@ -142,6 +144,7 @@ end
 function S.Register(name, spec)
     assert(domainOK(name) and type(spec) == "table" and type(spec.Validate) == "function", "Invalid shared domain")
     specs[name], catalogs[name], recordCache[name] = spec, nil, nil
+    generations[name], builders[name] = (generations[name] or 0) + 1, nil
 end
 function S.Get(name) return (specs[name] and D.Domain(name,false)) or {} end
 local function valid(name,key,value)
@@ -181,7 +184,8 @@ function S.Put(name,key,value)
         return true
     end
     local saved = S.Decode(encoded)
-    store[key], catalogs[name] = saved, nil
+    store[key] = saved
+    generations[name] = (generations[name] or 0) + 1
     cache[key] = {value=saved, data=encoded, hash=digest(encoded)}
     recordCache[name] = cache
     announceAt = 0
@@ -189,32 +193,99 @@ function S.Put(name,key,value)
     if A.Changed then A.Changed(false) end
     return true
 end
+local function queueBuild(name)
+    if builders[name] or not specs[name] then return end
+    local store, keys, values = S.Get(name), {}, {}
+    -- Capture immutable references, not encoded records. Writes during this
+    -- build belong to the next generation and cannot restart its progress.
+    for key,value in pairs(store) do
+        if keyOK(key) then keys[#keys+1], values[key] = key, value end
+    end
+    table.sort(keys)
+    local job = {name=name, generation=generations[name] or 0, store=store,
+        sourceKeys=keys, values=values, position=1, keys={}, map={}, tokens={}}
+    builders[name] = job
+    buildQueue[#buildQueue+1] = job
+end
 local function inventory(name)
-    if catalogs[name] then return catalogs[name] end
-    local rows, map, fresh = {}, {}, {}
-    local cached = recordCache[name] or {}
-    for key,value in pairs(S.Get(name) or {}) do
-        if keyOK(key) then
-            -- Shared records are immutable snapshots: Put replaces the saved
-            -- table. Reuse only the exact validated reference, never a key alone.
-            local entry = cached[key]
-            if not entry or entry.value ~= value then
-                local encoded = S.Encode(value)
-                entry = encoded and valid(name,key,value) and {value=value, data=encoded, hash=digest(encoded)} or nil
+    local ready = catalogs[name]
+    if not ready or ready.generation ~= (generations[name] or 0) then queueBuild(name) end
+    return ready
+end
+local function finishBuild(job, hash)
+    if builders[job.name] ~= job then return end
+    catalogs[job.name] = {keys=job.keys, map=job.map, hash=hash, generation=job.generation}
+    builders[job.name], announceAt = nil, 0
+    if job.generation ~= (generations[job.name] or 0) then queueBuild(job.name) end
+end
+local function buildStep(job)
+    if job.position <= #job.sourceKeys then
+        local key = job.sourceKeys[job.position]
+        job.position = job.position + 1
+        local value, cached = job.values[key], recordCache[job.name] or {}
+        -- Put replaces saved tables. An exact reference is the only reusable
+        -- verification; never let an older generation replace a newer entry.
+        local entry = cached[key]
+        if not entry or entry.value ~= value then
+            local encoded = S.Encode(value)
+            entry = encoded and valid(job.name,key,value)
+                and {value=value, data=encoded, hash=digest(encoded)} or nil
+        end
+        if entry then
+            job.keys[#job.keys+1], job.map[key] = key, entry
+            job.tokens[#job.tokens+1] = key..":"..entry.hash
+            if job.store[key] == value then cached[key] = entry end
+        elseif job.store[key] == value then
+            cached[key] = nil
+        end
+        recordCache[job.name] = cached
+        return
+    end
+    if not job.digest then
+        local text = table.concat(job.tokens,"\n")
+        if A.Sync and A.Sync.BeginDigest then
+            job.digest = A.Sync.BeginDigest(text)
+            if not job.digest then
+                -- Missing crypto disables the live transport. Do not publish
+                -- an incompatible fallback catalog or retain a stalled job.
+                builders[job.name] = nil
+                return
             end
-            if entry then rows[#rows+1]=key map[key]=entry fresh[key]=entry end
+        else
+            -- Standalone feature fixtures have no production Sync module.
+            -- The shipped transport always supplies the incremental SHA job.
+            finishBuild(job,digest(text))
+            return
         end
     end
-    recordCache[name] = fresh
-    table.sort(rows)
-    local tokens = {}
-    for _,key in ipairs(rows) do tokens[#tokens+1]=key..":"..map[key].hash end
-    local result = {keys=rows, map=map, hash=digest(table.concat(tokens,"\n"))}
-    catalogs[name]=result
-    return result
+    local done, hash = job.digest:Step(4)
+    if done then finishBuild(job,hash) end
+end
+function S.StepInventory()
+    if A.Sync and A.Sync.WorldReady and not A.Sync:WorldReady() then return next(builders) ~= nil end
+    if not D.StorageWritable() or not D.Channel() then return next(builders) ~= nil end
+    resetScope()
+    local profile = type(debugprofilestop)=="function" and debugprofilestop or nil
+    local started = profile and profile()
+    local steps, maximum = 0, profile and 8 or 1
+    while #buildQueue>0 and steps<maximum do
+        if buildCursor>#buildQueue then buildCursor=1 end
+        local job = buildQueue[buildCursor]
+        if builders[job.name]~=job then
+            table.remove(buildQueue,buildCursor)
+        else
+            buildStep(job)
+            steps=steps+1
+            if builders[job.name]==job then buildCursor=buildCursor+1
+            else table.remove(buildQueue,buildCursor) end
+            if profile and profile()-started>=3 then break end
+        end
+    end
+    return next(builders) ~= nil
 end
 function S.Reset()
     catalogs,recordCache,remote,outbox,partial,delivered = {},{},{},{},{},{}
+    builders,buildQueue,buildCursor = {},{},1
     pull,lastScope,announceAt = nil,scope(),0
 end
 local function enqueue(peer,body)
@@ -296,6 +367,7 @@ function S.Receive(peer,body)
         local name,cursor=tail:match("^([a-z0-9_]+)/([^/]+)$")
         if not specs[name] or (cursor~="-" and not keyOK(cursor)) then return end
         local book=inventory(name)
+        if not book then return end
         for _,key in ipairs(book.keys) do
             if cursor=="-" or key>cursor then enqueue(peer,"I/"..name.."/"..key.."/"..book.map[key].hash) return end
         end
@@ -308,8 +380,10 @@ function S.Receive(peer,body)
             if r then r.done=pull.target r.retry=now()+60 end
             pull=nil
         elseif keyOK(key) and #hash==24 and (not pull.cursor or key>pull.cursor) then
+            local book=inventory(name)
+            if not book then return end
             pull.cursor=key
-            local mine=inventory(name).map[key]
+            local mine=book.map[key]
             if mine and mine.hash==hash then nextKey() else
                 pull.hash,pull.offset,pull.data,pull.tries=hash,0,"",0
                 request("Q/"..name.."/"..key.."/"..hash.."/0")
@@ -319,7 +393,8 @@ function S.Receive(peer,body)
         local name,key,hash,offset=tail:match("^([a-z0-9_]+)/([^/]+)/([0-9a-f]+)/(%d+)$")
         if not specs[name] or not keyOK(key) or #offset>6 then return end
         offset=tonumber(offset)
-        local entry=inventory(name).map[key]
+        local book=inventory(name)
+        local entry=book and book.map[key]
         if entry and entry.hash==hash and offset>=0 and offset<#entry.data then
             enqueue(peer,"D/"..hash.."/"..offset.."/"..#entry.data.."/"..entry.data:sub(offset+1,offset+CHUNK))
         end
@@ -384,14 +459,18 @@ function S.Tick()
     end
     if clock>=announceAt then
         for _,peer in ipairs(peers) do
-            for name in pairs(specs) do enqueue(peer,"H/"..name.."/"..inventory(name).hash) end
+            for name in pairs(specs) do
+                local book=inventory(name)
+                if book then enqueue(peer,"H/"..name.."/"..book.hash) end
+            end
         end
         announceAt=clock+30
     end
     if not pull then
         for _,domains in pairs(remote) do
             for name,r in pairs(domains) do
-                if (not r.retry or clock>=r.retry) and r.hash~=inventory(name).hash and (r.done~=r.hash or clock>=(r.retry or 0)) then
+                local book=inventory(name)
+                if book and (not r.retry or clock>=r.retry) and r.hash~=book.hash and (r.done~=r.hash or clock>=(r.retry or 0)) then
                     pull={peer=r.peer,domain=name,target=r.hash}
                     nextKey()
                     break
@@ -407,4 +486,15 @@ function S.Tick()
             return
         end
     end
+end
+
+if type(CreateFrame)=="function" then
+    local worker=CreateFrame("Frame")
+    worker:SetScript("OnUpdate",function()
+        if next(builders) then S.StepInventory() end
+    end)
+else
+    -- Pure Lua fixtures advance the same bounded worker through their ticks.
+    local tick=S.Tick
+    function S.Tick() S.StepInventory() return tick() end
 end

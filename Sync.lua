@@ -34,14 +34,17 @@ local K = {
 local function word(n)
     return char(floor(n/16777216)%256, floor(n/65536)%256, floor(n/256)%256, n%256)
 end
-local function sha256(s)
+local function beginSHA256(s)
     local xor, band, rs, ls = bits.bxor, bits.band, bits.rshift, bits.lshift
     local function rot(x, n) return bits.bor(rs(x,n), ls(x,32-n)) end
     local size = #s
     s = s .. char(128) .. string.rep(char(0),(55-size)%64) .. word(0) .. word(size*8)
     local h = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19}
-    local w = {}
-    for p=1,#s,64 do
+    local w, position, result = {}, 1, nil
+    return function(blocks)
+    if result then return true,result end
+    blocks=math.max(1,floor(blocks or 1))
+    for p=position,math.min(#s,position+blocks*64-1),64 do
         for i=1,16 do
             local a,b,c,d = byte(s,p+(i-1)*4,p+(i-1)*4+3)
             w[i] = ((a*256+b)*256+c)*256+d
@@ -63,9 +66,18 @@ local function sha256(s)
         end
         local r = {a,b,c,d,e,f,g,z}
         for i=1,8 do h[i] = (h[i]+r[i])%MOD end
+        position=p+64
     end
+    if position<=#s then return false end
     for i=1,8 do h[i] = word(h[i]) end
-    return table.concat(h)
+    result=table.concat(h)
+    s,w=nil,nil
+    return true,result
+    end
+end
+local function sha256(s)
+    local _,result=beginSHA256(s)(math.huge)
+    return result
 end
 local function hex(s)
     return (s:gsub(".",function(c) return format("%02x",byte(c)) end))
@@ -73,6 +85,16 @@ end
 function S.Digest(text)
     if not bits then return nil end
     return hex(sha256(text):sub(1,12))
+end
+-- Large shared inventories use the same wire hash, computed across frames.
+function S.BeginDigest(text)
+    if not bits or type(text)~="string" then return nil end
+    local step=beginSHA256(text)
+    return {Step=function(_,blocks)
+        local done,result=step(blocks)
+        if done then return true,hex(result:sub(1,12)) end
+        return false
+    end}
 end
 local function makeSigner(key)
     local inner,outer = {},{}
@@ -267,6 +289,16 @@ local oldPeers={}
 local nextHello, lastHello, sendAfter, blockedUntil, scanAfter = 0,-100,0,0,0
 local recheckAfter, extensionHelloAt
 local catalog, extraCatalog
+local worldPaused, worldReadyAt = false, 0
+function S:WorldReady()
+    if worldPaused or GetTime()<worldReadyAt or not D.Player() then return false end
+    local inGuild=IsInGuild and IsInGuild()
+    if secret(inGuild) then return false end
+    -- During zoning the guild name can disappear even while membership stays
+    -- true. Keep the last good scope until the game supplies its identity.
+    if inGuild~=false and not D.GuildKey() then return false end
+    return true
+end
 local prefixOK = true
 if register then
     local ok,result = pcall(register,PREFIX)
@@ -424,6 +456,7 @@ function S:Reset()
     if A.Shared then A.Shared.Reset() end
 end
 local function active()
+    if not S:WorldReady() then return false end
     if not recheckAfter then return false end
     if not D.StorageWritable() then return false end
     if not sign then
@@ -778,6 +811,7 @@ end
 function S:Status()
     local writable,reason=D.StorageWritable()
     if not writable then return reason or "Read-only storage" end
+    if not self:WorldReady() then return "Paused while changing zones" end
     if not D.Channel() then return "No channel joined" end
     if not bits or not send or not prefixOK then return "Addon messaging unavailable" end
     if GetTime()<blockedUntil then return "Game declined a sync message" end
@@ -808,7 +842,17 @@ end
 
 local frame=CreateFrame("Frame")
 frame:RegisterEvent("CHAT_MSG_ADDON")
-frame:SetScript("OnEvent",incoming)
+frame:RegisterEvent("PLAYER_LEAVING_WORLD")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:SetScript("OnEvent",function(self,event,...)
+    if event=="PLAYER_LEAVING_WORLD" then
+        worldPaused=true
+    elseif event=="PLAYER_ENTERING_WORLD" then
+        worldPaused,worldReadyAt=false,GetTime()+2
+    else
+        incoming(self,event,...)
+    end
+end)
 local elapsed=0
 frame:SetScript("OnUpdate",function(_,delta)
     elapsed=elapsed+delta

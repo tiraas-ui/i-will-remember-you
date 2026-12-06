@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.3 — 2026-12-06
+
+- Stop endless run-coordination echoes between group members. Only the elected coordinator answers requests for a shared run identity.
+- Stop failed or unrelated item-cache notifications from continuously restarting profession scans. Retry only relevant successful lookups, with bounded retries and a fresh opportunity when the profession is reopened.
+- Pause sync, inventory preparation, and profession work during zone transitions. Resume after the world settles, preserving the current scope and caches when guild and player identity are unchanged. Coalesce roster notifications received while loading.
+- Prepare large shared inventories and their final hashes across frames instead of validating every saved recipe in one callback. Keep completed snapshots available while newer generations are prepared, and cancel pending work on genuine scope changes.
+- Preserve saved reports, summon stats, history, and the existing sharing protocol.
+
+Validation: Lua 5.1 compilation and all eleven release suites passed (1,142 checks), including network echo termination, bounded inventory work, SHA compatibility, item-event retries, and zone transitions. Existing shared transport, authentication, profession, run, and loot regressions also passed. A native-bit Lua harness reduced the measured cold sync tick from about 2.5 seconds to 1 millisecond; background preparation callbacks peaked at 8 milliseconds. The reported in-game hard lock still requires a live hearth/zone-change check.
+
 ## 1.6.2 — 2026-12-06
 
 - Stop syncing to guildmates once the roster marks them offline or removes their old name, including after a rename. Historical reports, stats, and saved data remain intact.

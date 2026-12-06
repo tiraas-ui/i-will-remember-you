@@ -1,13 +1,19 @@
 local addonName, A = ...
 local D = A.Data
 local events = CreateFrame("Frame")
-local initialized, currentGuild, currentCode
+local initialized, currentGuild, currentCode, scopeKnown
 local refreshPending = false
+local leavingWorld, scopePending, rosterPending, rosterGuild, requestPending, scopeElapsed
+local deferScope
 local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.2"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.3"
+
+local function worldReady()
+    return not leavingWorld and (not A.Sync or not A.Sync.WorldReady or A.Sync:WorldReady())
+end
 
 function A.GenerateCode()
     local chunks = {}
@@ -22,11 +28,13 @@ end
 
 local function refresh()
     refreshPending = false
+    if not worldReady() then deferScope() return end
     if A.UI then A.UI.Refresh() end
 end
 
 -- A batch of received records needs just one redraw.
 local function queueRefresh()
+    if not worldReady() then deferScope() return end
     if refreshPending then return end
     refreshPending = true
     if C_Timer and C_Timer.After then C_Timer.After(0, refresh) else refresh() end
@@ -40,6 +48,7 @@ end
 
 function A.ChannelChanged()
     currentGuild, currentCode = D.GuildKey(), D.Channel()
+    scopeKnown = true
     if A.Sync then A.Sync:Reset() end
     for _,module in ipairs({ A.Professions or {}, A.Runs or {}, A.Loot or {}, A.MemberStats or {} }) do
         if module.ScopeChanged then module.ScopeChanged() end
@@ -49,7 +58,7 @@ function A.ChannelChanged()
 end
 
 local function checkGuild()
-    if D.GuildKey() ~= currentGuild or D.Channel() ~= currentCode then
+    if not scopeKnown or D.GuildKey() ~= currentGuild or D.Channel() ~= currentCode then
         A.ChannelChanged()
     end
 end
@@ -67,6 +76,44 @@ local function discoverGuildChannel(rosterUpdated)
     if not discovery then return end
     if rosterUpdated then discovery.RosterUpdated() end
     discovery.TryJoin()
+end
+
+-- Zoning can briefly hide otherwise unchanged guild/player information.
+-- Keep the last settled scope and one pending check instead of resetting
+-- shared inventories and profession work on both sides of that gap.
+local function flushScope()
+    if not scopePending or not worldReady() then return end
+    local updated = rosterPending and rosterGuild ~= nil and rosterGuild == D.GuildKey()
+    local request = requestPending or (rosterPending and not updated)
+    scopePending, rosterPending, rosterGuild, requestPending = nil, nil, nil, nil
+    events:SetScript("OnUpdate", nil)
+    D.RosterChanged()
+    checkGuild()
+    discoverGuildChannel(updated)
+    if request then requestRoster() end
+    queueRefresh()
+end
+
+local function pollScope(_, elapsed)
+    scopeElapsed = (scopeElapsed or 0) + elapsed
+    if scopeElapsed < 0.25 then return end
+    scopeElapsed = 0
+    flushScope()
+end
+
+deferScope = function(rosterUpdated, needsRoster)
+    scopePending = true
+    if rosterUpdated then
+        rosterPending, rosterGuild = true, D.GuildKey()
+    end
+    if needsRoster then requestPending = true end
+    if worldReady() then
+        flushScope()
+    else
+        -- Repeated roster notifications share this poll; they do not restart
+        -- Sync's settle deadline or create additional timers.
+        events:SetScript("OnUpdate", pollScope)
+    end
 end
 
 -- Restricted unit information is occasionally returned in encounters.
@@ -237,6 +284,7 @@ end
 
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_GUILD_UPDATE")
 events:RegisterEvent("GUILD_ROSTER_UPDATE")
@@ -257,28 +305,23 @@ events:SetScript("OnEvent", function(_, event, arg)
         return
     end
     if not initialized then return end
-    if event == "PLAYER_LOGIN" then
+    if event == "PLAYER_LEAVING_WORLD" then
+        leavingWorld = true
+        deferScope(false, true)
+    elseif event == "PLAYER_LOGIN" then
         installLauncher()
         installMapLauncher()
         if IWryWorldMapButton then events:UnregisterEvent("ADDON_LOADED") end
         installTooltip()
-        A.ChannelChanged()
-        discoverGuildChannel()
-        requestRoster()
+        deferScope(false, true)
     elseif event == "PLAYER_LEVEL_UP" then
         if A.Availability.PlayerLevelChanged then A.Availability.PlayerLevelChanged(arg) end
         queueRefresh()
     elseif event == "GUILD_ROSTER_UPDATE" or event:match("^CLUB_MEMBER") then
-        D.RosterChanged()
-        checkGuild()
-        discoverGuildChannel(event == "GUILD_ROSTER_UPDATE")
-        queueRefresh()
+        deferScope(event == "GUILD_ROSTER_UPDATE")
     else
         if event == "PLAYER_GUILD_UPDATE" and arg and arg ~= "player" then return end
-        D.RosterChanged()
-        checkGuild()
-        discoverGuildChannel()
-        requestRoster()
-        queueRefresh()
+        if event == "PLAYER_ENTERING_WORLD" then leavingWorld = false end
+        deferScope(false, true)
     end
 end)

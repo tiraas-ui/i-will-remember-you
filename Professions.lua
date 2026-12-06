@@ -17,7 +17,8 @@ local checkedRecipes, checkedPages = setmetatable({}, {__mode="k"}), setmetatabl
 local checkedCatalogs = setmetatable({}, {__mode="k"})
 local catalogsMemo = {}
 local profilesMemo = setmetatable({}, {__mode="k"})
-local function read(v) if not (issecretvalue and issecretvalue(v)) then return v end end
+local itemNames, itemRequests = {}, {}
+local function read(v) if not (issecretvalue and issecretvalue(v)) then return v end return nil end
 local function integer(v, lo, hi) return type(read(v)) == "number" and v >= lo and v <= hi and v == math.floor(v) end
 local function label(v)
     return type(read(v)) == "string" and v ~= "" and #v <= 240 and not v:find("[%c|]") and v or nil
@@ -363,8 +364,29 @@ function P.StepPublish(limit)
     return #publicationQueue==0
 end
 local function itemName(id)
+    if itemNames[id] then return itemNames[id] end
+    -- GetItemInfo can request missing data. Repeating it on every rescan can
+    -- create a failed-item event -> rescan -> item request feedback loop.
+    if itemRequests[id] then return "Item " .. id end
+    itemRequests[id] = { successReads = 0 }
     local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    return label(safe(get, id)) or ("Item " .. id)
+    local name = label(safe(get, id))
+    if name then itemNames[id], itemRequests[id] = name, nil end
+    return name or ("Item " .. id)
+end
+local function itemReceived(id, success)
+    if not integer(id, 1, 2147483647) or read(success) ~= true then return false end
+    local request = itemRequests[id]
+    if not request or request.successReads >= 2 then return false end
+    -- Only relevant successful notifications may retry the lookup. Some
+    -- clients signal success before all fields are readable; bound that retry
+    -- too, while still accepting a genuinely late success after a failure.
+    request.successReads = request.successReads + 1
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name = label(safe(get, id))
+    if not name then return false end
+    itemNames[id], itemRequests[id] = name, nil
+    return true
 end
 local function sameRecipe(a,b)
     if type(a)~=type(b) then return false end
@@ -678,6 +700,7 @@ function P.ScopeChanged()
     scanAgain=nil
     publicationQueue,publications,published={},{},{}
     catalogsMemo={}
+    itemNames, itemRequests = {}, {}
     viewDirty, delay, retries = true, 0.3, 3
 end
 function P.Status()
@@ -687,6 +710,7 @@ function P.Status()
     return "Open a profession at skill 300+ to share its recipe mask."
 end
 worker:SetScript("OnUpdate", function(_, elapsed)
+    if A.Sync and A.Sync.WorldReady and not A.Sync:WorldReady() then return end
     if job then P.StepScan(20) end
     if #publicationQueue>0 then P.StepPublish(10) end
     if delay then
@@ -700,8 +724,19 @@ worker:SetScript("OnUpdate", function(_, elapsed)
         end
     end
 end)
-worker:SetScript("OnEvent", function(_, event)
-    if event == "TRADE_SKILL_CLOSE" then job=nil return end
+worker:SetScript("OnEvent", function(_, event, id, success)
+    if event == "TRADE_SKILL_CLOSE" then
+        job, delay, retries, scanAgain = nil, nil, nil, nil
+        itemRequests = {}
+        return
+    end
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if not itemReceived(id, success) then return end
+        if job then scanAgain=true end
+        delay, retries = 0.3, 0
+        return
+    end
+    if event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then itemRequests={} end
     if job then scanAgain=true end
     delay, retries = 0.3, 2
 end)
