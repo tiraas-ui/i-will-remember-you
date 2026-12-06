@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 — 2026-12-05
+
+- Integrated **Guildy Stats** into the main I Will Remember You window as a regular sidebar section, using the shared header, selected-tab styling, and close controls.
+- `/iwry stats` selects the section. Its search, sortable counts, eight-row pagination, and coverage text fit the existing content area. Switching sections clears search focus; returning refreshes the latest counts.
+- Existing summon counts and guild sharing remain unchanged.
+
+Validation: Lua 5.1 compilation and all seven release test suites passed, including 289 addon UI smoke checks and 91 summon-stat checks. Live rendering remains to be checked in game.
+
 ## 1.6.0 — 2026-12-05
 
 - Added a separate **Guildy Stats** window, opened from the ledger sidebar or `/iwry stats`, with searchable, sortable **Has summoned** and **Been summoned** columns for current guild members, including loaded offline members and zero counts.

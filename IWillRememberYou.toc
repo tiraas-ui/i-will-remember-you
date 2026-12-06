@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: I Will Remember You (Forever)
 ## Notes: Guild reports, summon stats, run and loot history, raid planning, and guild recipes.
-## Version: 1.6.0
+## Version: 1.6.1
 ## Category: Guild
 ## IconTexture: Interface\AddOns\IWillRememberYou\Media\CryingBear
 ## SavedVariables: IWillRememberYouDB

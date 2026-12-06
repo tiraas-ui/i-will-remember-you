@@ -130,7 +130,7 @@ local function world(saved,options)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.0" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.1" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -173,12 +173,12 @@ local function world(saved,options)
     w:Tick(1)
     return w
 end
-local pages={"ledger","report","raid","history","professions","guild"}
+local pages={"ledger","report","raid","history","professions","stats","guild"}
 local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.6.0" and w.ns.Version=="1.6.0" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
+check(w.tocVersion=="1.6.1" and w.ns.Version=="1.6.1" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -692,12 +692,17 @@ for _,f in ipairs(itemRows()) do
     check(not f.icon:IsShown() and f.icon:GetTexture()==nil and not f.meta:IsShown() and f.meta:GetText()=="","Reused run rows clear loot-only icon and level text")
     check(colorIs(f.title,neutralR,neutralG,neutralB),"Run rows cannot inherit the last loot rarity color")
 end
--- Stats opens on its own and continues refreshing while the ledger is closed.
+-- Stats shares the existing window and the ordinary sidebar/page lifecycle.
 do
     local stats = world()
     stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
-    local window = stats.env.IWillRememberYouGuildyStatsWindow
-    check(window and window:IsShown() and not stats.env.IWillRememberYouWindow, "Stats slash command opens an independent window")
+    local window = stats.env.IWillRememberYouWindow
+    check(window and window:IsShown() and not stats.env.IWillRememberYouGuildyStatsWindow, "Stats slash command opens the main window without creating another window")
+    local statsTab
+    for _,f in ipairs(stats.frames) do
+        if f.label and f.label:GetText()=="Guildy Stats" then statsTab=f end
+    end
+    check(statsTab and statsTab.bar:IsShown(), "Stats uses the normal selected sidebar tab")
     check(stats:Text("Join your guild channel"), "Stats explains setup before a channel is joined")
     check(stats.ns.Data.Join("0102030405060708"), "Stats fixture joins channel")
     stats:Tick(.2)
@@ -712,9 +717,9 @@ do
         for _,f in ipairs(stats.frames) do if f.member and f:IsVisible() then result[#result+1]=f end end
         return result
     end
-    check(#visibleRows()==11 and visibleRows()[1].member.name=="Member 15", "Default count sort and first page")
-    check(stats:Click("Next") and #visibleRows()==4 and stats:Text("12–15 of 15"), "Stats page controls retain the final members")
-    check(stats:Click("Previous") and #visibleRows()==11, "Stats previous page")
+    check(#visibleRows()==8 and visibleRows()[1].member.name=="Member 15", "Default count sort and first page fit the main content panel")
+    check(stats:Click("Next") and #visibleRows()==7 and stats:Text("9–15 of 15"), "Stats page controls retain the final members")
+    check(stats:Click("Previous") and #visibleRows()==8, "Stats previous page")
     check(stats:Click("Guild member") and visibleRows()[1].member.name=="Member 01", "Stats name sort")
     check(stats:Click("Been summoned") and visibleRows()[1].member.beenSummoned==14, "Stats received sort")
     local search
@@ -723,16 +728,24 @@ do
     check(#visibleRows()==1 and visibleRows()[1].member.summoned==0, "Stats search keeps zero counts")
     search:SetText("no match")
     check(#visibleRows()==0 and stats:Text("No guild members match"), "Stats search empty state")
-    check(stats:Click("Clear") and #visibleRows()==11, "Stats clear search")
+    check(stats:Click("Clear") and #visibleRows()==8, "Stats clear search")
     stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
-    check(not window:IsShown(), "Stats slash command toggles closed")
+    check(window:IsShown() and statsTab.bar:IsShown(), "Stats slash command selects the section without toggling the main window closed")
+    search:SetFocus()
     stats.ns.UI.ShowPage("ledger")
-    check(stats:Click("Guildy Stats") and window:IsShown(), "Ledger sidebar opens Stats")
-    stats.env.IWillRememberYouWindow:Hide()
+    check(window:IsShown() and #visibleRows()==0 and not statsTab.bar:IsShown(), "Switching sections hides stats and clears its sidebar selection")
+    check(not search:HasFocus(), "Leaving Stats releases its search focus")
     members = {{name="Refreshed Member",classToken="MAGE",summoned=0,beenSummoned=5}}
     stats.ns.Changed(false)
     stats:Tick(.2)
-    check(#visibleRows()==1 and visibleRows()[1].member.name=="Refreshed Member", "Stats refreshes after shared changes with the ledger hidden")
-    check(stats:Click("X") and not window:IsShown(), "Stats close button")
+    check(#visibleRows()==0, "A shared update cannot reveal the stats panel over another section")
+    statsTab:Click()
+    check(window:IsShown() and statsTab.bar:IsShown() and #visibleRows()==1 and visibleRows()[1].member.name=="Refreshed Member", "Sidebar selects Stats and refreshes records received while hidden")
+    members[1].beenSummoned=6
+    stats.ns.Changed(false); stats:Tick(.2)
+    check(visibleRows()[1].member.beenSummoned==6, "Selected Stats refreshes after shared changes")
+    check(stats:Click("X") and not window:IsShown() and #visibleRows()==0, "Main close button hides Stats with the rest of the window")
+    stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
+    check(window:IsShown() and #visibleRows()==1 and statsTab.bar:IsShown(), "Stats command reopens the same main window and selected section")
 end
 print(checks.." complete addon smoke checks passed")

@@ -702,6 +702,7 @@ local nav = {
     {id="raid", label="Raid availability", title="Raid availability", caption="Your guild's weekly schedule, in realm time."},
     {id="history", label="Group history", title="Group history", caption="Your runs, loot, and guild discoveries."},
     {id="professions", label="Guild professions", title="Guild professions", caption="Find recipes and the guildmates who know them."},
+    {id="stats", label="Guildy Stats", title="Guildy Stats", caption="Summons given and received."},
     {id="guild", label="Guild channel", title="Guild channel", caption="Manage your invite and categories."},
 }
 -- Tiny line icons remain legible at the game's lowest UI scales.
@@ -717,6 +718,8 @@ local function navGlyph(parent, id)
     elseif id == "raid" then
         line(1,3,15,1) line(1,4,1,12) line(15,4,1,12) line(1,15,15,1)
         line(1,7,15,1) line(5,1,2,4) line(11,1,2,4) line(5,10,2,2) line(10,10,2,2)
+    elseif id == "stats" then
+        line(1,10,3,6) line(7,6,3,10) line(13,1,3,15)
     else
         line(6,1,5,4) line(8,5,1,5) line(2,9,13,1)
         line(2,10,1,3) line(14,10,1,3) line(0,13,5,3) line(12,13,5,3)
@@ -767,7 +770,6 @@ local function build()
     version:SetJustifyH("RIGHT")
     rect(rail, 16, 151, 132, 1, "line")
     for i, item in ipairs(nav) do makeNav(rail, item, 170 + (i - 1) * 44) end
-    UI.Button(rail, "Guildy Stats", 16, 459, 132, 31, function() UI.OpenGuildyStats() end)
     rect(rail, 16, 537, 132, 1, "line")
     UI.Text(rail, "YOUR GUILD", 10, "gold", 16, 550, 132)
     railGuild = UI.Text(rail, "", 12, "dim", 16, 569, 133, 31)
@@ -811,7 +813,6 @@ local function build()
     sizeToScreen()
 end
 function UI.Refresh()
-    if UI.RefreshGuildyStats then UI.RefreshGuildyStats() end
     if not win or not win:IsShown() then return end
     local scope = (D.GuildKey() or "") .. "/" .. (D.Channel() or "")
     if scope ~= lastScope then
@@ -830,6 +831,7 @@ function UI.Refresh()
     if page == "raid" then UI.RefreshRaid(pages.raid) end
     if page == "history" and UI.RefreshHistory then UI.RefreshHistory(pages.history) end
     if page == "professions" and UI.RefreshProfessions then UI.RefreshProfessions(pages.professions) end
+    if page == "stats" and UI.RefreshGuildyStats then UI.RefreshGuildyStats(pages.stats) end
     if UI.RefreshForms then UI.RefreshForms(page, false) end
     refreshStatus()
 end

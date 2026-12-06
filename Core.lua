@@ -7,7 +7,7 @@ local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.0"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.1"
 
 function A.GenerateCode()
     local chunks = {}
@@ -223,7 +223,7 @@ SlashCmdList.IWILLREMEMBERYOU = function(line)
     elseif command == "report" then
         report(arg)
     elseif command == "stats" then
-        A.UI.ToggleGuildyStats()
+        A.UI.ShowPage("stats")
     elseif command == "version" then
         local writable, reason = D.StorageWritable()
         print("|cffe4be7c" .. title .. "|r   v" .. A.Version .. "   " .. (writable and A.Sync:Status() or ("Read-only. " .. reason)))
