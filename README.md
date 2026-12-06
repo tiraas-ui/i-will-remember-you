@@ -28,6 +28,14 @@ You can also set up a channel manually:
 
 Each code selects a separate ledger within the current guild. Creating a new code starts an empty ledger. **Switch channel** lets you open a different code. Rejoining a previous code on the same installation restores its local history.
 
+## Guildy Stats
+
+Click **Guildy Stats** in the ledger's sidebar, or type `/iwry stats`, to open a separate stats window. Its first view lists current guild members, including loaded offline members, with **Has summoned** and **Been summoned** totals. Search by name, click either count heading to sort, and use the page buttons or mouse wheel for larger guilds.
+
+One **accepted summon request from a known guild warlock** credits that warlock and the receiving member. The recipient must be running version 1.6.0 or later and have joined your guild channel when they accept. Their counts persist across reloads and are shared with members using the same channel code. Repeated notifications and repeated syncs do not add another summon. The addon observes acceptance; it does not click Accept or confirm that the recipient arrived.
+
+Tracking starts after installation; there is no historical backfill. Zero means none recorded, not proof that a member has never summoned or been summoned. Unaccepted offers, ritual cast attempts, pet summons, summons from nonmembers or non-warlocks, and requests with unavailable identities are not counted. A summon offered by a warlock through another summoning source can also count: the confirmation API identifies the summoner, not the spell. Guild/channel changes keep stats separate. Future stats can be added to this window.
+
 ## Record a report
 
 Open **New report** or enter `/iwry report`. You can also pass a full character name, for example `/iwry report Rowan Ashfall`.

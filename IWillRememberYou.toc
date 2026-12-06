@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: I Will Remember You (Forever)
-## Notes: Guild reports, run and loot history, observed item frequencies, raid planning, and guild recipes.
-## Version: 1.5.2
+## Notes: Guild reports, summon stats, run and loot history, raid planning, and guild recipes.
+## Version: 1.6.0
 ## Category: Guild
 ## IconTexture: Interface\AddOns\IWillRememberYou\Media\CryingBear
 ## SavedVariables: IWillRememberYouDB
@@ -13,6 +13,7 @@ ReportIdentity.lua
 History.lua
 Shared.lua
 Sync.lua
+MemberStats.lua
 EncounterCatalog.lua
 Runs.lua
 Loot.lua
@@ -23,6 +24,7 @@ UI.lua
 Forms.lua
 RaidEditor.lua
 GuildStats.lua
+StatsUI.lua
 RaidUI.lua
 HistoryUI.lua
 ProfessionsUI.lua

@@ -42,6 +42,7 @@ jobs:
           lua5.1 tests/guild_channel_note.lua .
           lua5.1 tests/loot_metadata.lua .
           lua5.1 tests/recipe_cooldowns.lua .
+          lua5.1 tests/guildy_stats.lua .
           lua5.1 tests/addon_smoke.lua .
 
       - name: Build verified runtime ZIP

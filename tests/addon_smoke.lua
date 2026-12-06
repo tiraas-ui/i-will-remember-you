@@ -130,7 +130,7 @@ local function world(saved,options)
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
     env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.5.2" or nil end}
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.0" or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -178,7 +178,7 @@ local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.5.2" and w.ns.Version=="1.5.2" and w.ns.Shared and w.ns.Professions and w.ns.Loot,"Full TOC modules and version must load")
+check(w.tocVersion=="1.6.0" and w.ns.Version=="1.6.0" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -691,5 +691,48 @@ check(#itemRows()==2,"Run row clearing is exercised on both recorded runs")
 for _,f in ipairs(itemRows()) do
     check(not f.icon:IsShown() and f.icon:GetTexture()==nil and not f.meta:IsShown() and f.meta:GetText()=="","Reused run rows clear loot-only icon and level text")
     check(colorIs(f.title,neutralR,neutralG,neutralB),"Run rows cannot inherit the last loot rarity color")
+end
+-- Stats opens on its own and continues refreshing while the ledger is closed.
+do
+    local stats = world()
+    stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
+    local window = stats.env.IWillRememberYouGuildyStatsWindow
+    check(window and window:IsShown() and not stats.env.IWillRememberYouWindow, "Stats slash command opens an independent window")
+    check(stats:Text("Join your guild channel"), "Stats explains setup before a channel is joined")
+    check(stats.ns.Data.Join("0102030405060708"), "Stats fixture joins channel")
+    stats:Tick(.2)
+    check(stats:Text("Alice Ember") and stats:Text("Bob Hey"), "Stats includes loaded offline and zero-count guild members")
+    check(stats:Text("Acceptance does not confirm arrival"), "Stats explains the counting rule")
+    local members = {}
+    for i=1,15 do members[i]={name=string.format("Member %02d",i),classToken="WARLOCK",summoned=i-1,beenSummoned=15-i} end
+    stats.ns.MemberStats.Rows = function() return members end
+    stats.ns.UI.Refresh()
+    local function visibleRows()
+        local result={}
+        for _,f in ipairs(stats.frames) do if f.member and f:IsVisible() then result[#result+1]=f end end
+        return result
+    end
+    check(#visibleRows()==11 and visibleRows()[1].member.name=="Member 15", "Default count sort and first page")
+    check(stats:Click("Next") and #visibleRows()==4 and stats:Text("12–15 of 15"), "Stats page controls retain the final members")
+    check(stats:Click("Previous") and #visibleRows()==11, "Stats previous page")
+    check(stats:Click("Guild member") and visibleRows()[1].member.name=="Member 01", "Stats name sort")
+    check(stats:Click("Been summoned") and visibleRows()[1].member.beenSummoned==14, "Stats received sort")
+    local search
+    for _,f in ipairs(stats.frames) do if f.kind=="EditBox" and f:IsVisible() then search=f end end
+    search:SetText("member 01")
+    check(#visibleRows()==1 and visibleRows()[1].member.summoned==0, "Stats search keeps zero counts")
+    search:SetText("no match")
+    check(#visibleRows()==0 and stats:Text("No guild members match"), "Stats search empty state")
+    check(stats:Click("Clear") and #visibleRows()==11, "Stats clear search")
+    stats.env.SlashCmdList.IWILLREMEMBERYOU("stats")
+    check(not window:IsShown(), "Stats slash command toggles closed")
+    stats.ns.UI.ShowPage("ledger")
+    check(stats:Click("Guildy Stats") and window:IsShown(), "Ledger sidebar opens Stats")
+    stats.env.IWillRememberYouWindow:Hide()
+    members = {{name="Refreshed Member",classToken="MAGE",summoned=0,beenSummoned=5}}
+    stats.ns.Changed(false)
+    stats:Tick(.2)
+    check(#visibleRows()==1 and visibleRows()[1].member.name=="Refreshed Member", "Stats refreshes after shared changes with the ledger hidden")
+    check(stats:Click("X") and not window:IsShown(), "Stats close button")
 end
 print(checks.." complete addon smoke checks passed")

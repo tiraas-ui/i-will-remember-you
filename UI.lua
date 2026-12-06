@@ -767,6 +767,7 @@ local function build()
     version:SetJustifyH("RIGHT")
     rect(rail, 16, 151, 132, 1, "line")
     for i, item in ipairs(nav) do makeNav(rail, item, 170 + (i - 1) * 44) end
+    UI.Button(rail, "Guildy Stats", 16, 459, 132, 31, function() UI.OpenGuildyStats() end)
     rect(rail, 16, 537, 132, 1, "line")
     UI.Text(rail, "YOUR GUILD", 10, "gold", 16, 550, 132)
     railGuild = UI.Text(rail, "", 12, "dim", 16, 569, 133, 31)
@@ -810,6 +811,7 @@ local function build()
     sizeToScreen()
 end
 function UI.Refresh()
+    if UI.RefreshGuildyStats then UI.RefreshGuildyStats() end
     if not win or not win:IsShown() then return end
     local scope = (D.GuildKey() or "") .. "/" .. (D.Channel() or "")
     if scope ~= lastScope then

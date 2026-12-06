@@ -7,7 +7,7 @@ local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.5.2"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.0"
 
 function A.GenerateCode()
     local chunks = {}
@@ -41,7 +41,7 @@ end
 function A.ChannelChanged()
     currentGuild, currentCode = D.GuildKey(), D.Channel()
     if A.Sync then A.Sync:Reset() end
-    for _,module in ipairs({ A.Professions or {}, A.Runs or {}, A.Loot or {} }) do
+    for _,module in ipairs({ A.Professions or {}, A.Runs or {}, A.Loot or {}, A.MemberStats or {} }) do
         if module.ScopeChanged then module.ScopeChanged() end
     end
     A.GroupAlerts.ScopeChanged()
@@ -222,6 +222,8 @@ SlashCmdList.IWILLREMEMBERYOU = function(line)
         A.UI.Toggle()
     elseif command == "report" then
         report(arg)
+    elseif command == "stats" then
+        A.UI.ToggleGuildyStats()
     elseif command == "version" then
         local writable, reason = D.StorageWritable()
         print("|cffe4be7c" .. title .. "|r   v" .. A.Version .. "   " .. (writable and A.Sync:Status() or ("Read-only. " .. reason)))
@@ -229,7 +231,7 @@ SlashCmdList.IWILLREMEMBERYOU = function(line)
         local _, message = A.Macro.Ensure()
         print("|cffe4be7c" .. title .. "|r   " .. message)
     else
-        print("|cffe4be7c" .. title .. "|r   /iwry   ·   /iwry report [@player or full name]   ·   /iwry macro   ·   /iwry version")
+        print("|cffe4be7c" .. title .. "|r   /iwry   ·   /iwry stats   ·   /iwry report [@player or full name]   ·   /iwry macro   ·   /iwry version")
     end
 end
 

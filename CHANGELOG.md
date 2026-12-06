@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0 — 2026-12-05
+
+- Added a separate **Guildy Stats** window, opened from the ledger sidebar or `/iwry stats`, with searchable, sortable **Has summoned** and **Been summoned** columns for current guild members, including loaded offline members and zero counts.
+- Count accepted summon requests from known guild warlocks. The recipient records acceptance and credits both members; ritual cast attempts, declined or expired offers, pets, and non-warlock or nonmember sources do not add counts. Acceptance does not confirm arrival.
+- Persist and share counts within the existing guild channel. Recipient installation counters merge without duplicating replayed notifications or shared snapshots; guild/channel changes stay separate. Tracking is prospective and requires the recipient to run this version in the channel.
+- Keep the collector, shared records, stat definitions, and separate window modular for additional stats. Existing reports, recipes, and history remain compatible.
+
+Validation: all runtime Lua files compile under Lua 5.1; 18 regression/integration suites passed (3,995 checks), including 91 summon-stat checks and 277 complete addon smoke checks. Live summon event ordering and rendering still require an in-game check.
+
 ## 1.5.2 — 2026-12-01
 
 - Loot history now shows item icons and rarity-coloured item names, with separate item level, required equip level, and equipment slot details.
