@@ -82,6 +82,12 @@ All times use the realm clock. Morning runs from 06:00 to noon, afternoon from n
 
 Select **Guild overview** at the bottom of the raid page for class, level-band, and primary-role charts. These count characters in the full loaded guild roster, including offline members, independently of the schedule search or page. Unknown levels and unpublished roles have their own counts. Secondary roles are shown separately.
 
+Select **Availability** for an overview of all 21 weekly time blocks. Each block shows how many characters are available and their share of published schedules. Hover over a block for available primary-role counts, unavailable characters, and unpublished schedules. The overview highlights the busiest periods, including ties, and always counts the full loaded guild roster regardless of the schedule search or page. Unpublished schedules are unknown; a published empty week means unavailable.
+
+## What's new
+
+After an update, **What's new** opens once when the world has settled, you are out of combat, and the addon window is closed. The displayed version is remembered across characters and reloads. Open the **What's new** section or use `/iwry news` to read it again. Saved data from an unsupported newer format is left untouched and does not trigger an automatic notice.
+
 ## Group and loot history
 
 Open **Group history** and use **Runs**, **Loot history**, or **Item statistics**. New history starts with instance visits observed by this version; old teammate entries cannot reconstruct earlier groups or completions. Search runs by instance, player, or date, and use the time and completion filters. Choose a participant to review their ledger or open a new report.

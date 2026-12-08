@@ -72,7 +72,7 @@ function UI.BuildGuildOverview(page)
     local roleRows = {}
     for i = 1, 4 do roleRows[i] = chartRow(roles, 34 + (i - 1) * 18, 76, 165) end
     local secondary = UI.Text(roles, "", 10, "muted", 12, 111, 294, 36)
-    UI.Text(view, "All loaded guild characters, including offline members.\nRoles come from schedules shared in this channel.", 10, "muted", 0, 427, 371, 30)
+    UI.Text(view, "All loaded guild characters, including offline members.\nRoles come from schedules shared in this channel.", 10, "muted", 0, 427, 330, 30)
 
     function view:Refresh(roster, reason)
         local stats = V.Stats(roster)

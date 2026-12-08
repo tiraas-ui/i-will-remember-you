@@ -704,6 +704,7 @@ local nav = {
     {id="professions", label="Guild professions", title="Guild professions", caption="Find recipes and the guildmates who know them."},
     {id="stats", label="Guildy Stats", title="Guildy Stats", caption="Summons given and received."},
     {id="guild", label="Guild channel", title="Guild channel", caption="Manage your invite and categories."},
+    {id="news", label="What's new", title="What's new", caption="The latest changes to your guild ledger."},
 }
 -- Tiny line icons remain legible at the game's lowest UI scales.
 local function navGlyph(parent, id)
@@ -720,6 +721,9 @@ local function navGlyph(parent, id)
         line(1,7,15,1) line(5,1,2,4) line(11,1,2,4) line(5,10,2,2) line(10,10,2,2)
     elseif id == "stats" then
         line(1,10,3,6) line(7,6,3,10) line(13,1,3,15)
+    elseif id == "news" then
+        line(1,1,14,1) line(1,1,1,15) line(14,1,1,15) line(1,15,14,1)
+        line(4,4,8,2) line(4,8,8,1) line(4,11,6,1)
     else
         line(6,1,5,4) line(8,5,1,5) line(2,9,13,1)
         line(2,10,1,3) line(14,10,1,3) line(0,13,5,3) line(12,13,5,3)
@@ -805,7 +809,10 @@ local function build()
         elapsed = elapsed + dt
         if elapsed >= 1 then elapsed = 0 refreshStatus() end
     end)
-    win:SetScript("OnHide", function() closePicker() closeEditor() confirming = nil end)
+    win:SetScript("OnHide", function()
+        closePicker() closeEditor() confirming = nil
+        if A.WhatsNew then A.WhatsNew.WindowHidden() end
+    end)
     win:SetScript("OnShow", sizeToScreen)
     win:RegisterEvent("DISPLAY_SIZE_CHANGED")
     win:RegisterEvent("UI_SCALE_CHANGED")
@@ -832,8 +839,15 @@ function UI.Refresh()
     if page == "history" and UI.RefreshHistory then UI.RefreshHistory(pages.history) end
     if page == "professions" and UI.RefreshProfessions then UI.RefreshProfessions(pages.professions) end
     if page == "stats" and UI.RefreshGuildyStats then UI.RefreshGuildyStats(pages.stats) end
+    if page == "news" and UI.RefreshWhatsNew then UI.RefreshWhatsNew(pages.news) end
     if UI.RefreshForms then UI.RefreshForms(page, false) end
     refreshStatus()
+end
+function UI.IsOpen()
+    return win ~= nil and win:IsShown()
+end
+function UI.IsPageShown(key)
+    return UI.IsOpen() and page == key and pages[key] ~= nil and pages[key]:IsVisible()
 end
 function UI.ShowPage(key)
     build()

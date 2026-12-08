@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0 — 2026-12-08
+
+- Added an **Availability** overview inside Raid availability, with counts and proportional bars for all 21 weekly realm-time periods, primary-role breakdowns, and the busiest periods including ties.
+- The overview uses the full loaded guild roster, including offline characters. Unpublished schedules remain separate from unavailable periods, and secondary roles never double-count an available character.
+- Added **What's new** in the main window, shown once per update after world entry and out of combat. The seen version persists across characters and reloads; the notes remain available from the sidebar and `/iwry news`.
+- Confirmed the installed client matches Blizzard's latest Forever version **1.60.1, build 71309** on December 8. Interface **16001** remains current; no compatibility change was needed.
+- Preserved existing schedules, reports, summon stats, history, and sharing formats.
+
+Validation: All runtime Lua compiled under Lua 5.1. All twelve release suites passed (1,695 checks), including 499 availability distribution checks and 369 full-addon integration checks covering overview navigation, scope changes, one-time notes, combat deferral, reloads, alternate characters, and read-only data. Existing raid availability (496 checks) and guild overview UI (658 checks) regressions also passed. Live in-game rendering remains to be checked.
+
 ## 1.6.3 — 2026-12-06
 
 - Stop endless run-coordination echoes between group members. Only the elected coordinator answers requests for a shared run identity.

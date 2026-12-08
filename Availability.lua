@@ -282,6 +282,40 @@ function V.Stats(rows)
     return result
 end
 
+-- Use the complete loaded roster, independently of search and table pagination.
+-- An unpublished schedule is unknown, whereas a published empty week is unavailable.
+function V.Distribution(rows)
+    local result = { total = 0, published = 0, unpublished = 0, slots = {}, peak = 0, bestSlots = {} }
+    for index = 1, 21 do
+        result.slots[index] = { available = 0, unavailable = 0, unpublished = 0,
+            primary = { Tank = 0, Healer = 0, Damage = 0 } }
+    end
+    for _, member in ipairs(rows or {}) do
+        result.total = result.total + 1
+        local profile = member.profile
+        if V.ValidFields(profile) then
+            result.published = result.published + 1
+            for index, slot in ipairs(result.slots) do
+                if V.HasSlot(profile, index) then
+                    slot.available = slot.available + 1
+                    slot.primary[profile.primary] = slot.primary[profile.primary] + 1
+                end
+            end
+        end
+    end
+    result.unpublished = result.total - result.published
+    for index, slot in ipairs(result.slots) do
+        slot.unavailable = result.published - slot.available
+        slot.unpublished = result.unpublished
+        if slot.available > result.peak then
+            result.peak, result.bestSlots = slot.available, { index }
+        elseif slot.available > 0 and slot.available == result.peak then
+            result.bestSlots[#result.bestSlots + 1] = index
+        end
+    end
+    return result
+end
+
 function V.Get(raw)
     if not D.Channel() then return nil end
     V.Roster()

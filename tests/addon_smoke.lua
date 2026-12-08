@@ -90,7 +90,8 @@ local function world(saved,options)
     function methods:GetVerticalScrollRange() return math.max(0,(self.scrollChild and self.scrollChild.height or 0)-self.height) end
     function methods:UpdateScrollChildRect() end
     function methods:IsForbidden() return false end
-    function methods:AddLine() end
+    function methods:AddLine(text) self.lines=self.lines or {};self.lines[#self.lines+1]=text end
+    function methods:SetOwner(owner) self.owner=owner;self.lines={} end
     function methods:AddDoubleLine() end
     function methods:NumLines() return 0 end
     function methods:SetAttribute(k,v) self.attributes=self.attributes or {};self.attributes[k]=v end
@@ -129,8 +130,8 @@ local function world(saved,options)
     env.GetInstanceInfo=function() return w.inside and "Test Dungeon" or "Evergreen",w.inside and "party" or "none",1,"Normal",5,false,false,w.inside and 36 or 0 end
     env.GetServerTime=function() return w.at+math.floor(w.clock) end
     env.time=env.GetServerTime;env.date=os.date;env.GetTime=function() return w.clock end
-    env.InCombatLockdown=function() return false end
-    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and "1.6.3" or nil end}
+    env.InCombatLockdown=function() return w.combat==true end
+    env.C_AddOns={GetAddOnMetadata=function(_,key) return key=="Version" and (w.addonVersion or "1.7.0") or nil end}
     env.C_Timer={After=function(seconds,fn) w.timers[#w.timers+1]={at=w.clock+seconds,fn=fn} end}
     env.GetNumGroupMembers=function() return w.inside and 1 or 0 end
     env.GetNumSubgroupMembers=function() return 0 end
@@ -169,16 +170,17 @@ local function world(saved,options)
     w.ns,w.env=ns,env
     w:Event("ADDON_LOADED","IWillRememberYou")
     w:Event("PLAYER_LOGIN")
+    if w.startupPage then ns.UI.ShowPage(w.startupPage) end
     w:Event("PLAYER_ENTERING_WORLD")
-    w:Tick(2.1) -- Initial world entry must finish the transport's settle window.
+    w:Tick(w.startupSeconds or 2.1) -- Initial world entry must finish the transport's settle window.
     return w
 end
-local pages={"ledger","report","raid","history","professions","stats","guild"}
+local pages={"ledger","report","raid","history","professions","stats","guild","news"}
 local function visit(w)
     for _,page in ipairs(pages) do w.ns.UI.ShowPage(page);w.ns.UI.Refresh();w:Tick(.2);check(w.env.IWillRememberYouWindow:IsShown(),page.." page must open") end
 end
 local w=world()
-check(w.tocVersion=="1.6.3" and w.ns.Version=="1.6.3" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats,"Full TOC modules and version must load")
+check(w.tocVersion=="1.7.0" and w.ns.Version=="1.7.0" and w.ns.Shared and w.ns.Professions and w.ns.Loot and w.ns.MemberStats and w.ns.WhatsNew,"Full TOC modules and version must load")
 visit(w)
 check(w.ns.Data.Join("0102030405060708"),"Joining channel must succeed")
 w:Tick(1)
@@ -855,5 +857,115 @@ do
     check(zone.ns.Sync:WorldReady() and core:GetScript("OnUpdate")==nil,
         "A confirmed guild departure settles without an endless pending poll")
     check(calls.sync==4 and calls.shared==4,"Confirmed guild departure clears the old scope once")
+end
+-- Distribution uses the whole roster, not the current eight-row schedule page.
+do
+    local raid=world(nil,{roster={"Alice Ember","Bob Hey","Carol Tide","Dara Stone","Eli Dawn",
+        "Faye Moon","Gale Wind","Hana Vale","Iris Lake","Juno Reed"}})
+    local D,V,UI=raid.ns.Data,raid.ns.Availability,raid.ns.UI
+    check(D.Join("0102030405060708"),"Distribution fixture joins a channel")
+    check(V.Publish(string.rep("1",21),"Healer","Damage"),"Publish a full week")
+    raid.name="Bob Hey"
+    check(V.Publish("1"..string.rep("0",19).."1","Tank","Healer"),"Publish first and last periods")
+    raid.name="Carol Tide"
+    check(V.Publish(string.rep("0",21),"Damage"),"Publish an unavailable week")
+    raid.name="Alice Ember";D.RosterChanged();raid:Tick(.3)
+    UI.ShowPage("raid")
+    check(raid:Click("Availability") and raid:Text("Availability overview"),"Availability overview opens inside raid page")
+    local function cells()
+        local out={}
+        for _,f in ipairs(raid.frames) do if f.availabilitySlot and f:IsVisible() then out[f.availabilitySlot]=f end end
+        return out
+    end
+    local grid=cells()
+    check(#grid==21,"Overview renders all 21 weekly periods")
+    check(grid[1].result.available==2 and grid[21].result.available==2 and grid[2].result.available==1,
+        "Overview respects first/last period boundaries and mixed schedules")
+    check(grid[1].published==3 and grid[1].result.unavailable==1 and grid[1].result.unpublished==7,
+        "Overview separates empty published schedules from unpublished characters")
+    check(grid[1].result.primary.Tank==1 and grid[1].result.primary.Healer==1 and grid[1].result.primary.Damage==0,
+        "Available role counts ignore secondary roles")
+    check(grid[1].peak:IsShown() and grid[21].peak:IsShown() and not grid[2].peak:IsShown(),"All tied busiest slots are marked")
+    check(grid[1].bar:IsShown() and grid[1].bar:GetWidth()>grid[2].bar:GetWidth(),"Bar length tracks availability distribution")
+    grid[1].scripts.OnEnter(grid[1])
+    check(#raid.env.GameTooltip.lines>=5,"Availability tooltip explains the period and breakdown")
+    local count=#raid.frames
+    for _=1,20 do UI.Refresh() end
+    check(#raid.frames==count,"Distribution refresh reuses existing frames")
+    check(raid:Click("Schedule"),"Schedule remains reachable")
+    local search
+    for _,f in ipairs(raid.frames) do if f.kind=="EditBox" and f:IsVisible() then search=f;break end end
+    check(search~=nil,"Schedule search remains available")
+    search:SetText("no matching member")
+    check(raid:Text("No members match your search."),"Search fixture hides the schedule rows")
+    check(raid:Click("Availability") and cells()[1].result.unpublished==7 and cells()[1].published==3,
+        "Schedule filtering does not change overview denominators")
+    check(raid:Click("Guild overview") and raid:Text("Guild composition"),"Guild composition remains available")
+    check(raid:Click("Schedule") and raid:Click("My availability") and raid:Text("Save availability"),"Availability editor remains reachable")
+    check(raid:Click("Back to roster") and raid:Click("Availability"),"Returning from editor preserves navigation")
+    raid.name="Bob Hey";check(V.Publish(string.rep("0",21),"Tank","Healer"),"Update another schedule")
+    raid.name="Alice Ember";D.RosterChanged();raid:Tick(.3)
+    check(cells()[1].result.available==1 and cells()[1].result.unavailable==2,"Overview refreshes when schedules change")
+    check(V.Publish(string.rep("0",21),"Healer","Damage"),"Clear the final available schedule")
+    raid:Tick(.3)
+    check(cells()[1].count:GetText()=="0" and cells()[1].percent:GetText()=="0%"
+        and not cells()[1].peak:IsShown() and raid:Text("No available periods in the published schedules."),
+        "All-empty published schedules show zero availability instead of unknown schedules")
+    check(D.Join("1111222233334444"),"Change guild channel for distribution")
+    raid:Tick(.3)
+    check(#cells()==0 and raid:Click("Availability"),"Scope change resets overview navigation")
+    check(cells()[1].published==0 and cells()[1].result.available==0 and cells()[1].result.unpublished==10,
+        "New channel cannot retain availability from the old channel")
+    check(not cells()[1].bar:IsShown() and not cells()[1].peak:IsShown(),"No schedules have no filled bars or best period")
+end
+
+-- Release notes display once per account/version, after safe world entry.
+do
+    local fresh=world()
+    check(fresh.ns.UI.IsPageShown("news") and fresh.env.IWillRememberYouDB.lastSeenVersion=="1.7.0",
+        "New version opens notes once and records the displayed version")
+    check(fresh:Text("Raid availability overview") and fresh:Text("1.7.0"),"Current release notes describe the shipped feature")
+    fresh.env.IWillRememberYouWindow:Hide();fresh:Tick(.5)
+    check(not fresh.ns.UI.IsOpen(),"Closing release notes does not reopen them")
+    local stored=copy(fresh.env.IWillRememberYouDB)
+    local again=world(stored)
+    check(not again.ns.UI.IsOpen(),"Same-version reload does not show notes again")
+    local alt=world(stored,{name="Another Character"})
+    check(not alt.ns.UI.IsOpen(),"Seen version applies across characters")
+    again.env.SlashCmdList.IWILLREMEMBERYOU("news")
+    check(again.ns.UI.IsPageShown("news"),"Slash command reopens notes manually")
+    stored.lastSeenVersion="1.6.3"
+    local updated=world(stored)
+    check(updated.ns.UI.IsPageShown("news") and updated.env.IWillRememberYouDB.lastSeenVersion=="1.7.0",
+        "Updating from an earlier version displays new notes")
+    stored.lastSeenVersion="1.10.0"
+    local downgrade=world(stored)
+    check(not downgrade.ns.UI.IsOpen() and downgrade.env.IWillRememberYouDB.lastSeenVersion=="1.10.0",
+        "Downgrades do not overwrite the newer seen version or show old notes")
+    local early=world(nil,{startupSeconds=.1})
+    check(not early.ns.UI.IsOpen() and not early.env.IWillRememberYouDB.lastSeenVersion,"Notes wait while world entry settles")
+    early:Tick(2.2)
+    check(early.ns.UI.IsPageShown("news"),"Notes open after world entry settles")
+    local fighting=world(nil,{combat=true})
+    check(not fighting.ns.UI.IsOpen() and not fighting.env.IWillRememberYouDB.lastSeenVersion,"Combat defers automatic notes")
+    fighting.combat=false;fighting:Event("PLAYER_REGEN_ENABLED");fighting:Tick(.2)
+    check(fighting.ns.UI.IsPageShown("news"),"Combat end permits pending notes")
+    local busy=world(nil,{startupPage="report"})
+    check(busy.ns.UI.IsPageShown("report") and not busy.env.IWillRememberYouDB.lastSeenVersion,"Automatic notes cannot replace an active report page")
+    busy.env.IWillRememberYouWindow:Hide();busy:Tick(.3)
+    check(busy.ns.UI.IsPageShown("news"),"Closing an active window gives pending notes an opportunity")
+    local loading=world(nil,{startupPage="report"})
+    loading.env.IWillRememberYouWindow:Hide();loading:Event("PLAYER_LEAVING_WORLD");loading:Tick(.3)
+    check(not loading.ns.UI.IsOpen() and not loading.env.IWillRememberYouDB.lastSeenVersion,
+        "Zoning cancels the opportunity from a queued window-close retry")
+    loading:Event("PLAYER_ENTERING_WORLD");loading:Tick(2.3)
+    check(loading.ns.UI.IsPageShown("news") and loading.env.IWillRememberYouDB.lastSeenVersion=="1.7.0",
+        "Pending notes display once after the interrupted world transition settles")
+    local future=world({version=2,guilds={},serial=0,lastSeenVersion="1.6.3"})
+    check(not future.ns.UI.IsOpen() and future.env.IWillRememberYouDB.lastSeenVersion=="1.6.3","Read-only saved data suppresses automatic notes")
+    future.ns.UI.ShowPage("news")
+    check(future.ns.UI.IsPageShown("news") and future.env.IWillRememberYouDB.lastSeenVersion=="1.6.3","Manual notes work without mutating a future schema")
+    fresh:Event("PLAYER_LEAVING_WORLD");fresh:Event("PLAYER_ENTERING_WORLD");fresh:Tick(3)
+    check(not fresh.ns.UI.IsOpen() and #fresh.timers==0,"Later zoning does not reopen notes or retain retry timers")
 end
 print(checks.." complete addon smoke checks passed")

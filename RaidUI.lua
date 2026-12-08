@@ -10,7 +10,7 @@ local styles = {
     unpublished = { label = "Unpublished", edge = {0.27, 0.31, 0.38}, fill = {0.07, 0.09, 0.13} },
 }
 local firstDay, dayWidth, rowHeight, pageSize = 249, 56, 36, 8
-local board, editor, overview, viewSwitch, tableFrame, filter, summary, toggle, blank, range, prev, following
+local board, editor, overview, availabilityOverview, viewSwitch, tableFrame, filter, summary, toggle, blank, range, prev, following
 local rows, roster, matches, pageIndex, editing, scope = {}, {}, {}, 1, false, nil
 local viewMode = "schedule"
 local emptyReason
@@ -133,11 +133,12 @@ local function filterRoster()
     displayRows()
 end
 local function showView()
-    if editing then board:Hide() overview:Hide() viewSwitch:Hide() return end
+    if editing then board:Hide() overview:Hide() availabilityOverview:Hide() viewSwitch:Hide() return end
     viewSwitch:Show()
     viewSwitch:SetValue(viewMode)
-    if viewMode == "overview" then board:Hide() overview:Show()
-    else overview:Hide() board:Show() end
+    if viewMode == "schedule" then board:Show() else board:Hide() end
+    if viewMode == "overview" then overview:Show() else overview:Hide() end
+    if viewMode == "availability" then availabilityOverview:Show() else availabilityOverview:Hide() end
 end
 local function refreshBoard()
     local key, _, guildReason = D.GuildKey()
@@ -164,6 +165,7 @@ local function refreshBoard()
     if D.StorageWritable() and key then toggle:Enable() else toggle:Disable() end
     filterRoster()
     overview:Refresh(roster, emptyReason)
+    availabilityOverview:Refresh(roster, emptyReason)
     showView()
 end
 local function turn(delta)
@@ -225,11 +227,13 @@ local function build(page)
     for _, marker in ipairs({{0, "available"}, {105, "unavailable"}, {222, "unpublished"}}) do
         local x, state = marker[1], marker[2]
         paintCell(square(board, x, 435), state)
-        UI.Text(board, styles[state].label, 11, "dim", x + 21, 436, 98)
+        UI.Text(board, styles[state].label, 11, "dim", x + 21, 436, 85)
     end
     overview = UI.BuildGuildOverview(page)
-    viewSwitch = UI.Switch(page, 375, 430, 271, 28, {
-        { key = "schedule", label = "Schedule" }, { key = "overview", label = "Guild overview" },
+    availabilityOverview = UI.BuildAvailabilityOverview(page)
+    viewSwitch = UI.Switch(page, 342, 430, 304, 28, {
+        { key = "schedule", label = "Schedule" }, { key = "availability", label = "Availability" },
+        { key = "overview", label = "Guild overview" },
     }, function(value)
         viewMode = value
         showView()

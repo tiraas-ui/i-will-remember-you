@@ -9,7 +9,7 @@ local title = "I Will Remember You (Forever)"
 local bearTexture = "Interface\\AddOns\\IWillRememberYou\\Media\\CryingBear"
 local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local version = metadata and metadata(addonName, "Version")
-A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.6.3"
+A.Version = type(version) == "string" and version:match("^%d+%.%d+%.%d+$") or "1.7.0"
 
 local function worldReady()
     return not leavingWorld and (not A.Sync or not A.Sync.WorldReady or A.Sync:WorldReady())
@@ -92,6 +92,7 @@ local function flushScope()
     discoverGuildChannel(updated)
     if request then requestRoster() end
     queueRefresh()
+    if A.WhatsNew then A.WhatsNew.TryShow() end
 end
 
 local function pollScope(_, elapsed)
@@ -271,6 +272,8 @@ SlashCmdList.IWILLREMEMBERYOU = function(line)
         report(arg)
     elseif command == "stats" then
         A.UI.ShowPage("stats")
+    elseif command == "news" then
+        A.UI.ShowPage("news")
     elseif command == "version" then
         local writable, reason = D.StorageWritable()
         print("|cffe4be7c" .. title .. "|r   v" .. A.Version .. "   " .. (writable and A.Sync:Status() or ("Read-only. " .. reason)))
@@ -278,7 +281,7 @@ SlashCmdList.IWILLREMEMBERYOU = function(line)
         local _, message = A.Macro.Ensure()
         print("|cffe4be7c" .. title .. "|r   " .. message)
     else
-        print("|cffe4be7c" .. title .. "|r   /iwry   ·   /iwry stats   ·   /iwry report [@player or full name]   ·   /iwry macro   ·   /iwry version")
+        print("|cffe4be7c" .. title .. "|r   /iwry   ·   /iwry stats   ·   /iwry news   ·   /iwry report [@player or full name]   ·   /iwry macro   ·   /iwry version")
     end
 end
 
@@ -297,6 +300,7 @@ events:SetScript("OnEvent", function(_, event, arg)
         if arg == addonName then
             local writable, reason = D.Init()
             initialized = true
+            if A.WhatsNew then A.WhatsNew.Initialize() end
             if not writable then print("|cffe4be7c" .. title .. "|r   Read-only. " .. reason) end
         elseif initialized and WorldMapFrame then
             installMapLauncher()
